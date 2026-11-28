@@ -66,6 +66,12 @@ namespace Vortex
         VT_SCENE_API ::Ref<Environment> GetEnvironment();
         /// Loads and bakes an HDR; keeps the current environment on failure.
         VT_SCENE_API bool       LoadEnvironment(PathView hdrPath);
+        /// Decodes an HDR on a worker thread; Update() bakes it and makes it
+        /// the environment once it's ready. Keeps the current one meanwhile
+        /// (and on failure).
+        VT_SCENE_API void       LoadEnvironmentAsync(PathView hdrPath);
+        /// Between frames, on the main thread: finishes background work.
+        VT_SCENE_API void       Update();
 
         /// The surface shader for static meshes ("PBR"), for materials.
         VT_SCENE_API ::Ref<RHI::Shader> Shader();

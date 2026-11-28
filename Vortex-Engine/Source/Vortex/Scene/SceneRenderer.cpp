@@ -15,9 +15,12 @@
 #include <Vortex/Scene/SceneRenderer.hpp>
 
 #include <cstring>
+#include <thread>
 
 import Prism.Algorithm.Sort;
 import Prism.Containers.Vector;
+import Prism.Memory.Scope;
+import Prism.Utility.Atomic;
 import Prism.String.Formatter;
 import Vortex.Renderer;
 import Vortex.Renderer.Material;
@@ -31,6 +34,23 @@ namespace Vortex::SceneRenderer
         constexpr StringView kSkyboxShader  = "Skybox";
         constexpr StringView kGridShader    = "Grid";
         constexpr StringView kDefaultEnvironment = "assets/env/birchwood_4k.hdr";
+
+        /// An HDR decoding on a worker; Update() bakes it once Done.
+        struct PendingEnvironment
+        {
+            std::thread      Worker;
+            Atomic<bool>     Done{false};
+            bool             Decoded = false;
+            EnvironmentImage Image;
+        };
+        Scope<PendingEnvironment> s_PendingEnvironment;
+
+        void JoinPendingEnvironment()
+        {
+            if (!s_PendingEnvironment) return;
+            if (s_PendingEnvironment->Worker.joinable())
+                s_PendingEnvironment->Worker.join();
+        }
 
         /// Mirrors `CameraData` in Scene.hlsli (std140).
         struct CameraData
@@ -320,10 +340,13 @@ namespace Vortex::SceneRenderer
         (void)PipelineFor(s_GridDesc, library.Get(kGridShader));
 
         s_Frames.Resize(Renderer::Device().FramesInFlight());
-        // Baked now: GPU bakes run at load time, never inside a frame.
+        // Baked now: GPU bakes run at load time or between frames
+        // (Update()), never inside a frame.
         Environment::BRDFLut();
-        if (!LoadEnvironment(kDefaultEnvironment))
-            s_Environment = Environment::Uniform(0.3f, 0.3f, 0.35f);
+        // Decoding the default HDR takes seconds; views light with a flat
+        // environment until Update() swaps the baked one in.
+        s_Environment = Environment::Uniform(0.3f, 0.3f, 0.35f);
+        LoadEnvironmentAsync(kDefaultEnvironment);
 
         return Renderer2D::Initialize(Renderer::kSceneColorFormat,
                                       Renderer::kSceneDepthFormat);
@@ -331,6 +354,8 @@ namespace Vortex::SceneRenderer
 
     void Shutdown()
     {
+        JoinPendingEnvironment();
+        s_PendingEnvironment.Reset();
         Renderer2D::Shutdown();
         s_Frames.Clear();
         s_Environment = nullptr;
@@ -355,6 +380,35 @@ namespace Vortex::SceneRenderer
         if (!environment) return false;
         s_Environment = environment;
         return true;
+    }
+
+    void LoadEnvironmentAsync(PathView hdrPath)
+    {
+        // One at a time; a newer request replaces an unfinished one.
+        JoinPendingEnvironment();
+        s_PendingEnvironment = CreateScope<PendingEnvironment>();
+
+        auto* pending  = s_PendingEnvironment.Raw();
+        Path   path(hdrPath);
+        pending->Worker = std::thread(
+            [pending, path = Move(path)]
+            {
+                VtProfilerSetThreadName("Environment decode");
+                pending->Decoded = Environment::Decode(path, pending->Image);
+                pending->Done.Store(true, MemoryOrder::eRelease);
+            });
+    }
+
+    void Update()
+    {
+        if (!s_PendingEnvironment
+            || !s_PendingEnvironment->Done.Load(MemoryOrder::eAcquire))
+            return;
+        JoinPendingEnvironment();
+        auto pending = Move(s_PendingEnvironment);
+        if (!pending->Decoded) return;
+        if (auto environment = Environment::Bake(pending->Image))
+            s_Environment = environment;
     }
 
     ::Ref<RHI::Shader> Shader()

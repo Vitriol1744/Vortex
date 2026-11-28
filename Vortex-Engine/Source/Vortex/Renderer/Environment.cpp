@@ -94,6 +94,13 @@ namespace Vortex
 
     ::Ref<Environment> Environment::Load(PathView hdrPath)
     {
+        EnvironmentImage image;
+        if (!Decode(hdrPath, image)) return nullptr;
+        return Bake(image);
+    }
+
+    bool Environment::Decode(PathView hdrPath, EnvironmentImage& out)
+    {
         VtProfileFunction();
         Path path(hdrPath);
         i32  width = 0, height = 0, channels = 0;
@@ -102,22 +109,34 @@ namespace Vortex
         {
             VtCoreError("Environment: Can't load '{}': {}", hdrPath,
                         stbi_failure_reason());
-            return nullptr;
+            return false;
         }
 
         // Half floats: linear filtering of RGBA32F isn't guaranteed.
-        usize       texels = static_cast<usize>(width) * height * 4;
-        Vector<u16> halves(texels);
-        for (usize i = 0; i < texels; ++i) halves[i] = ToHalf(pixels[i]);
+        usize texels = static_cast<usize>(width) * height * 4;
+        out.Name     = String(hdrPath.Raw(), hdrPath.Size());
+        out.Width    = static_cast<u32>(width);
+        out.Height   = static_cast<u32>(height);
+        out.Texels.Resize(texels);
+        for (usize i = 0; i < texels; ++i) out.Texels[i] = ToHalf(pixels[i]);
         stbi_image_free(pixels);
+        return true;
+    }
+
+    ::Ref<Environment> Environment::Bake(const EnvironmentImage& image)
+    {
+        VtProfileFunction();
+        StringView hdrPath = image.Name;
+        u32        width   = image.Width;
+        u32        height  = image.Height;
 
         auto& device = Renderer::Device();
         RHI::TextureDesc equirectDesc{};
         equirectDesc.Format    = RHI::Format::eRGBA16Float;
-        equirectDesc.Extent    = {static_cast<u32>(width), static_cast<u32>(height), 1};
+        equirectDesc.Extent    = {width, height, 1};
         equirectDesc.DebugName = Prism::Format("{} (equirect)", hdrPath);
-        auto equirect = device.CreateTexture(equirectDesc, halves.Raw(),
-                                             halves.Size() * sizeof(u16));
+        auto equirect = device.CreateTexture(equirectDesc, image.Texels.Raw(),
+                                             image.Texels.Size() * sizeof(u16));
 
         auto toCube     = ComputePipeline("IBL.EquirectToCube",
                                           "assets/shaders/ibl/equirect_to_cube.hlsl");

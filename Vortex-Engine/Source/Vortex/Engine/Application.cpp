@@ -85,6 +85,8 @@ namespace Vortex
             }
             // Finished background loads hand their assets over.
             m_AssetManager->Update();
+            // A background environment decode gets baked between frames.
+            if (m_Subsystems.SceneRenderer) SceneRenderer::Update();
 
             if (!m_MainWindow->IsMinimized())
             {

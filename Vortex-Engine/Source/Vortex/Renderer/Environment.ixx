@@ -13,8 +13,10 @@ export module Vortex.Renderer.Environment;
 
 export import Vortex.RHI;
 
+import Prism.Containers.Vector;
 import Prism.Memory.Ref;
 import Prism.Memory.RefCounted;
+import Prism.String.String;
 import Prism.Utility.PathView;
 
 /**
@@ -28,16 +30,33 @@ import Prism.Utility.PathView;
  *
  * plus the environment-independent BRDF lookup table that completes the split
  * sum. Baking runs on the GPU when the environment is loaded.
+ *
+ * Loading is two steps so the slow one can run off the main thread: Decode
+ * reads the HDR into half floats (CPU only, safe on any thread), Bake uploads
+ * and convolves it (GPU, the thread that drives the renderer).
  */
 export extern "C++"
 {
     namespace Vortex
     {
+        /// An equirectangular HDR decoded to RGBA16F texels, ready to bake.
+        struct EnvironmentImage
+        {
+            String      Name;
+            u32         Width  = 0;
+            u32         Height = 0;
+            Vector<u16> Texels;
+        };
+
         class VT_RENDERER_API Environment : public RefCounted<Environment>
         {
           public:
             /// Loads and bakes `hdrPath` (Radiance .hdr). Null on failure.
             static ::Ref<Environment> Load(PathView hdrPath);
+            /// Reads `hdrPath` into `out`. CPU only; any thread.
+            static bool               Decode(PathView hdrPath, EnvironmentImage& out);
+            /// Uploads and bakes a decoded image. Renderer-driving thread only.
+            static ::Ref<Environment> Bake(const EnvironmentImage& image);
             /// A constant-color environment (flat ambient light), for when
             /// no HDR is available.
             static ::Ref<Environment> Uniform(f32 r, f32 g, f32 b);
