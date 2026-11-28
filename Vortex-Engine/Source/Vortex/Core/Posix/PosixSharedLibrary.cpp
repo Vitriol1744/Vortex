@@ -2,7 +2,7 @@
  * Created by v1tr10l7 on 14.06.2026.
  * Copyright (c) 2024-2026, Szymon Zemke <v1tr10l7@proton.me>
  *
- * SPDX-License-Identifier: GPL-3
+ * SPDX-License-Identifier: MIT
  */
 #include <Vortex/Core/SharedLibrary.hpp>
 #include <dlfcn.h>

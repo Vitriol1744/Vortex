@@ -3,7 +3,7 @@
 # Created by v1tr10l7 on 15.11.2026. Copyright (c) 2024-2026, Szymon Zemke
 # <v1tr10l7@proton.me>
 #
-# SPDX-License-Identifier: GPL-3
+# SPDX-License-Identifier: MIT
 #
 # Builds Vortex for the host (CMake + Ninja) or for Android (Gradle).
 #

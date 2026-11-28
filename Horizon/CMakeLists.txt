@@ -2,7 +2,7 @@
 # Created by v1tr10l7 on 18.11.2026. Copyright (c) 2024-2026, Szymon Zemke
 # <v1tr10l7@proton.me>
 #
-# SPDX-License-Identifier: GPL-3
+# SPDX-License-Identifier: MIT
 #
 # Horizon: the Vortex launcher. Picks or creates a project, installs Nexus
 # releases from a manifest, and starts Nexus with `--project <file.vproj>`.

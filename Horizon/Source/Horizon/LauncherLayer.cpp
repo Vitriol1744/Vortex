@@ -2,7 +2,7 @@
  * Created by v1tr10l7 on 18.11.2026.
  * Copyright (c) 2024-2026, Szymon Zemke <v1tr10l7@proton.me>
  *
- * SPDX-License-Identifier: GPL-3
+ * SPDX-License-Identifier: MIT
  */
 // Imported directly, not only through Vortex.Renderer's re-export: CMake
 // otherwise maps this module to the renderer's own BMI instead of the one

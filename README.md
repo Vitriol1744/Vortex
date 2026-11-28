@@ -70,4 +70,4 @@ You can find the roadmap at: https://trello.com/b/NwfDrxwK/vortex-engine
 
 
 ## License
-Vortex is licensed with the General Public License V3
+Vortex is licensed under the [MIT License](LICENSE). Third-party components keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
