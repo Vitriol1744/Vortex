@@ -15,8 +15,13 @@
 #include <shaderc/shaderc.hpp>
 #include <spirv_cross.hpp>
 
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
+#include <thread>
 #include <string>
 #include <string_view>
 
@@ -488,6 +493,240 @@ namespace Vortex::Vulkan
                                          static_cast<u32>(end - begin));
             }
         }
+
+        // SPIR-V cache ------------------------------------------------------
+        //
+        // Compiling is most of a shader's creation time, so its SPIR-V is kept
+        // on disk, keyed on everything the output depends on: the source, its
+        // #includes (read recursively), stage, entry point, defines, language
+        // and build flavour. Bump kCacheTag when the compilers or their
+        // options change. VT_SHADER_CACHE=<dir> moves it, VT_SHADER_CACHE=
+        // (empty) turns it off.
+        namespace ShaderCache
+        {
+            namespace fs                   = std::filesystem;
+            constexpr u32        kMagic    = 0x56535056; // "VSPV"
+            constexpr u32        kVersion  = 1;
+            constexpr StringView kCacheTag = "vortex-spirv-cache-1";
+
+            /// Two 64-bit FNV-1a variants: a 128-bit key.
+            struct Hasher
+            {
+                u64 A = 0xcbf29ce484222325ull;
+                u64 B = 0x6c62272e07bb0142ull;
+
+                void Feed(const void* data, usize size)
+                {
+                    auto bytes = static_cast<const u8*>(data);
+                    for (usize i = 0; i < size; ++i)
+                    {
+                        A = (A ^ bytes[i]) * 0x100000001b3ull;
+                        B = (B ^ bytes[i]) * 0x100000001b3ull;
+                        B ^= B >> 29;
+                    }
+                }
+                void Feed(u64 value) { Feed(&value, sizeof(value)); }
+                void Feed(StringView text)
+                {
+                    Feed(static_cast<u64>(text.Size()));
+                    Feed(text.Raw(), text.Size());
+                }
+            };
+
+            fs::path Directory()
+            {
+                static const fs::path directory = []
+                {
+                    fs::path base;
+                    if (const char* custom = std::getenv("VT_SHADER_CACHE"))
+                    {
+                        if (*custom == '\0') return fs::path();
+                        base = custom;
+                    }
+                    else
+                    {
+#ifdef _WIN32
+                        const char* local = std::getenv("LOCALAPPDATA");
+                        if (!local || !*local) return fs::path();
+                        base = fs::path(local) / "Vortex" / "Cache" / "Shaders";
+#else
+                        const char* xdg  = std::getenv("XDG_CACHE_HOME");
+                        const char* home = std::getenv("HOME");
+                        if (xdg && *xdg) base = fs::path(xdg) / "vortex" / "shaders";
+                        else if (home && *home)
+                            base = fs::path(home) / ".cache" / "vortex" / "shaders";
+                        else return fs::path();
+#endif
+                    }
+                    std::error_code ec;
+                    fs::create_directories(base, ec);
+                    if (ec)
+                    {
+                        auto text = base.string();
+                        VtCoreWarn("Vulkan: No shader cache, can't create '{}'",
+                                   StringView(text.c_str(), text.size()));
+                        return fs::path();
+                    }
+                    return base;
+                }();
+                return directory;
+            }
+
+            /// Feeds every file `code` #includes, found the way glslang's
+            /// DirStackFileIncluder finds them: next to the including file,
+            /// then next to the files that included it.
+            void HashIncludes(Hasher& hasher, StringView code,
+                              Vector<fs::path>& directories, Vector<String>& seen)
+            {
+                constexpr StringView kInclude = "#include";
+                if (directories.Size() > 32) return;
+
+                usize position = 0;
+                while ((position = code.Find(kInclude, position)) != StringView::NPos)
+                {
+                    position += kInclude.Size();
+                    usize end  = code.Find('\n', position);
+                    usize open = code.Find('"', position);
+                    if (open == StringView::NPos || (end != StringView::NPos && open > end))
+                        continue;
+                    usize close = code.Find('"', open + 1);
+                    if (close == StringView::NPos
+                        || (end != StringView::NPos && close > end))
+                        continue;
+                    StringView name = code.Substr(open + 1, close - open - 1);
+                    hasher.Feed(name);
+
+                    fs::path        file;
+                    std::error_code ec;
+                    for (usize i = directories.Size(); i-- > 0;)
+                    {
+                        fs::path candidate
+                            = (directories[i] / std::string_view(name.Raw(), name.Size()))
+                                  .lexically_normal();
+                        if (fs::is_regular_file(candidate, ec))
+                        {
+                            file = Move(candidate);
+                            break;
+                        }
+                    }
+                    if (file.empty()) continue; // compiling reports it
+
+                    auto   text = file.string();
+                    String key(text.c_str(), text.size());
+                    bool   known = false;
+                    for (const auto& other : seen) known |= other == key;
+                    if (known) continue;
+                    seen.PushBack(key);
+
+                    auto contents = ReadFile(Path(key.Raw()));
+                    if (!contents) continue;
+                    StringView included(contents->Raw(), contents->Size());
+                    hasher.Feed(included);
+                    directories.PushBack(file.parent_path());
+                    HashIncludes(hasher, included, directories, seen);
+                    directories.PopBack();
+                }
+            }
+
+            fs::path EntryFor(const fs::path& directory, const ShaderSource& source,
+                              const ShaderDesc& desc, ShaderLanguage language)
+            {
+                Hasher hasher;
+                hasher.Feed(kCacheTag);
+#ifdef VT_DIST
+                hasher.Feed(u64(1));
+#else
+                hasher.Feed(u64(0));
+#endif
+                hasher.Feed(static_cast<u64>(language));
+                hasher.Feed(static_cast<u64>(source.Stage));
+                hasher.Feed(StringView(source.EntryPoint.Raw(), source.EntryPoint.Size()));
+                hasher.Feed(StringView(source.Name.Raw(), source.Name.Size()));
+                hasher.Feed(static_cast<u64>(desc.Defines.Size()));
+                for (const auto& define : desc.Defines)
+                {
+                    hasher.Feed(StringView(define.Key.Raw(), define.Key.Size()));
+                    hasher.Feed(StringView(define.Value.Raw(), define.Value.Size()));
+                }
+                StringView code(source.Code.Raw(), source.Code.Size());
+                hasher.Feed(code);
+                if (language == ShaderLanguage::eHLSL)
+                {
+                    Vector<fs::path> directories;
+                    directories.PushBack(
+                        fs::path(std::string_view(source.Name.Raw(), source.Name.Size()))
+                            .parent_path());
+                    Vector<String> seen;
+                    HashIncludes(hasher, code, directories, seen);
+                }
+
+                char name[48];
+                std::snprintf(name, sizeof(name), "%016llx%016llx.spv",
+                              static_cast<unsigned long long>(hasher.A),
+                              static_cast<unsigned long long>(hasher.B));
+                return directory / name;
+            }
+
+            bool Load(const fs::path& file, Vector<u32>& spirv)
+            {
+                std::ifstream stream(file, std::ios::binary);
+                if (!stream) return false;
+                u32 header[3]{};
+                if (!stream.read(reinterpret_cast<char*>(header), sizeof(header)))
+                    return false;
+                if (header[0] != kMagic || header[1] != kVersion || header[2] == 0
+                    || header[2] > (64u << 20) / sizeof(u32))
+                    return false;
+                spirv.Resize(header[2]);
+                if (!stream.read(reinterpret_cast<char*>(spirv.Raw()),
+                                 static_cast<std::streamsize>(header[2] * sizeof(u32))))
+                    return false;
+                return spirv[0] == 0x07230203; // SPIR-V magic
+            }
+
+            void Store(const fs::path& file, const Vector<u32>& spirv)
+            {
+                // Written aside, then renamed: a crash or a second editor
+                // never leaves a torn entry behind.
+                char suffix[32];
+                std::snprintf(suffix, sizeof(suffix), ".%zx.tmp",
+                              std::hash<std::thread::id>{}(std::this_thread::get_id()));
+                fs::path temporary = file;
+                temporary += suffix;
+                {
+                    std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+                    if (!stream) return;
+                    u32 header[3]{kMagic, kVersion, static_cast<u32>(spirv.Size())};
+                    stream.write(reinterpret_cast<const char*>(header), sizeof(header));
+                    stream.write(reinterpret_cast<const char*>(spirv.Raw()),
+                                 static_cast<std::streamsize>(spirv.Size() * sizeof(u32)));
+                    if (!stream) return;
+                }
+                std::error_code ec;
+                fs::rename(temporary, file, ec);
+                if (ec) fs::remove(temporary, ec);
+            }
+        } // namespace ShaderCache
+
+        /// SPIR-V for one stage, from the cache when it's there.
+        Expected<Vector<u32>, String> Compile(const ShaderSource& source,
+                                              const ShaderDesc&   desc,
+                                              ShaderLanguage      language)
+        {
+            const auto&           directory = ShaderCache::Directory();
+            ShaderCache::fs::path entry;
+            if (!directory.empty())
+            {
+                entry = ShaderCache::EntryFor(directory, source, desc, language);
+                Vector<u32> spirv;
+                if (ShaderCache::Load(entry, spirv)) return spirv;
+            }
+
+            auto spirv = language == ShaderLanguage::eHLSL ? CompileHlsl(source, desc)
+                                                           : CompileGlsl(source, desc);
+            if (spirv && !entry.empty()) ShaderCache::Store(entry, *spirv);
+            return spirv;
+        }
     } // namespace
 
     //------------------------------------------------------------------------
@@ -526,8 +765,7 @@ namespace Vortex::Vulkan
 
         for (const auto& source : sources)
         {
-            auto spirv = language == ShaderLanguage::eHLSL ? CompileHlsl(source, desc)
-                                                           : CompileGlsl(source, desc);
+            auto spirv = Compile(source, desc, language);
             if (!spirv) return Unexpected(spirv.Error());
             Reflect(*spirv, source.Stage, builder);
 
