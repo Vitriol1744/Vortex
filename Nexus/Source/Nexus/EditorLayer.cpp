@@ -95,21 +95,22 @@ namespace Vortex::Editor
         projectChanged.Bind<&EditorContext::OnProjectChanged>(m_Context.Raw());
         app.SubscribeEvent<ProjectChangedEvent>(projectChanged);
 
-        context.Scenes.SetEditorScene(CreateStartupScene(), kStartupScene);
-        // A startup project replaces the scene with its own on the first
-        // update. The launcher (Horizon) picks the project on the command
-        // line instead:
+        // A startup project opens with its own scene on the first update.
+        // The launcher (Horizon) picks the project on the command line
+        // instead:
         //   Nexus --project <file.vproj>
         //   Nexus --new-project <directory> [--name <project name>]
         //         [--template <id>] [--no-gitignore]
         bool        havePreferences = context.LoadPreferences();
         const auto& args            = app.Arguments();
+        bool        opensProject    = false;
         if (StringView project = args.Value("--project"); !project.Empty())
         {
             auto loaded = EditorProject::Load(project);
             if (!loaded)
                 VtCoreErrorTag("Editor", "Can't open the project '{}'",
                                project);
+            opensProject = loaded != nullptr;
             context.OpenProject(loaded);
         }
         else if (StringView directory = args.Value("--new-project");
@@ -128,10 +129,17 @@ namespace Vortex::Editor
             if (!created)
                 VtCoreErrorTag("Editor", "Can't create a project in '{}'",
                                directory);
+            opensProject = created != nullptr;
             context.OpenProject(created);
         }
         else if (havePreferences && context.Preferences.OpenLastProject)
-            context.OpenStartupProject();
+            opensProject = context.OpenStartupProject();
+
+        // The test scene loads several models (seconds in Debug); a project
+        // replaces it on the first update anyway, so it's only built when
+        // no project is coming.
+        if (opensProject) context.Scenes.SetEditorScene(CreateRef<Scene>("Untitled"));
+        else context.Scenes.SetEditorScene(CreateStartupScene(), kStartupScene);
     }
 
     void EditorLayer::OnDetach()

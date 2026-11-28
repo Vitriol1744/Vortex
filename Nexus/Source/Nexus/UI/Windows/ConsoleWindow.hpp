@@ -59,7 +59,6 @@ namespace Vortex::Editor
         void OnDraw(EditorContext& context) override;
 
       private:
-        void        PopulateSampleLogs();
         void        RenderToolbar();
         void        UpdateAvailableTags();
         void        RenderCategoryFilter();

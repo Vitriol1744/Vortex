@@ -28,7 +28,6 @@ namespace Vortex::Editor
         // The manager holds a Ref to this window by now.
         if (auto& sink = ConsoleSink::Instance())
             sink->SetTarget(::Ref<ConsoleWindow>(this));
-        PopulateSampleLogs();
     }
 
     void ConsoleWindow::AddLog(LogEntry entry)
@@ -47,60 +46,6 @@ namespace Vortex::Editor
             }
         }
         m_Logs.PushBack(entry);
-    }
-
-    void ConsoleWindow::PopulateSampleLogs()
-    {
-        m_Logs.Clear();
-        AddLog({"12:04:00", LogLevel::eDebug, "Core",
-                "Allocated 1024 bytes in temporary arena allocator.",
-                "ArenaAllocator.cpp", 15, 1, LogSource::eEngine});
-        AddLog({"12:04:01", LogLevel::eInfo, "Engine",
-                "Vortex Engine v0.4.2 initialized successfully.", "Engine.cpp",
-                42, 1, LogSource::eEngine});
-        AddLog({"12:04:01", LogLevel::eInfo, "Render",
-                "Initializing Vulkan Swapchain with format B8G8R8A8_UNORM...",
-                "VulkanContext.cpp", 128, 1, LogSource::eEngine});
-        AddLog({"12:04:02", LogLevel::eWarn, "Physics",
-                "High velocity collision detected on Entity #12. Discrete "
-                "fallback used.",
-                "RigidBody.cpp", 87, 1, LogSource::eEngine});
-        AddLog({"12:04:02", LogLevel::eWarn, "Physics",
-                "High velocity collision detected on Entity #12. Discrete "
-                "fallback used.",
-                "RigidBody.cpp", 87, 1, LogSource::eEngine});
-        AddLog({"12:04:02", LogLevel::eWarn, "Physics",
-                "High velocity collision detected on Entity #12. Discrete "
-                "fallback used.",
-                "RigidBody.cpp", 87, 1, LogSource::eEngine});
-        AddLog({"12:04:03", LogLevel::eError, "Asset",
-                "Failed to load texture file: "
-                "'Assets/Textures/T_Character_D.png'.",
-                "AssetManager.cpp", 112, 1, LogSource::eEngine});
-        AddLog({"12:04:04", LogLevel::eInfo, "Scripting",
-                "Mono C# Domain reloaded in 14.2ms.", "ScriptEngine.cpp", 204,
-                1, LogSource::eEngine});
-        AddLog({"12:04:04", LogLevel::eInfo, "Gameplay",
-                "Player spawned at position (0.0, 1.5, 0.0)",
-                "PlayerController.cs", 34, 1, LogSource::eClient});
-        AddLog(
-            {"12:04:05", LogLevel::eWarn, "Gameplay",
-             "Health pack missing drop probability table. Defaulting to 1.0.",
-             "HealthComponent.cs", 82, 1, LogSource::eClient});
-        AddLog(
-            {"12:04:05", LogLevel::eWarn, "Audio",
-             "Sound buffer 'S_Explosion.wav' exceeded max channel allocation.",
-             "AudioEngine.cpp", 65, 1, LogSource::eEngine});
-        AddLog(
-            {"12:04:05", LogLevel::eWarn, "Audio",
-             "Sound buffer 'S_Explosion.wav' exceeded max channel allocation.",
-             "AudioEngine.cpp", 65, 1, LogSource::eEngine});
-        AddLog({"12:04:06", LogLevel::eError, "Graphics",
-                "Shader compilation failed: Line 45 syntax error near 'mat4'.",
-                "ShaderCompiler.cpp", 45, 1, LogSource::eEngine});
-        AddLog({"12:04:07", LogLevel::eFatal, "Memory",
-                "Fatal out-of-memory error! Unable to allocate VRAM buffer.",
-                "VulkanMemory.cpp", 310, 1, LogSource::eEngine});
     }
 
     void ConsoleWindow::OnDraw(EditorContext&)
