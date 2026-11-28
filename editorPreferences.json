@@ -4,7 +4,42 @@
     {
       "Name": "New Project",
       "Path": "/home/v1tr10l7/VortexProjects/New Project/new-project.vproj",
-      "LastOpened": 1795290377
+      "LastOpened": 1795877269
+    },
+    {
+      "Name": "FPS",
+      "Path": "/home/v1tr10l7/VortexProjects/FPS/fps.vproj",
+      "LastOpened": 1795876992
+    },
+    {
+      "Name": "c4",
+      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/53125623-412c-420f-9855-be4c14252190/scratchpad/c4/c4.vproj",
+      "LastOpened": 1795376446
+    },
+    {
+      "Name": "c3",
+      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/53125623-412c-420f-9855-be4c14252190/scratchpad/c3/c3.vproj",
+      "LastOpened": 1795376353
+    },
+    {
+      "Name": "c2",
+      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/53125623-412c-420f-9855-be4c14252190/scratchpad/c2/c2.vproj",
+      "LastOpened": 1795376324
+    },
+    {
+      "Name": "c1",
+      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/53125623-412c-420f-9855-be4c14252190/scratchpad/c1/c1.vproj",
+      "LastOpened": 1795376304
+    },
+    {
+      "Name": "p2",
+      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/53125623-412c-420f-9855-be4c14252190/scratchpad/p2/p2.vproj",
+      "LastOpened": 1795376264
+    },
+    {
+      "Name": "p1",
+      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/53125623-412c-420f-9855-be4c14252190/scratchpad/p1/p1.vproj",
+      "LastOpened": 1795376239
     },
     {
       "Name": "T physics",
@@ -15,16 +50,6 @@
       "Name": "T starter-3d",
       "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/5002caad-14fe-4737-8b33-2d2d675df925/scratchpad/tpl/starter-3d/t-starter-3d.vproj",
       "LastOpened": 1795289861
-    },
-    {
-      "Name": "T blank",
-      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/5002caad-14fe-4737-8b33-2d2d675df925/scratchpad/tpl/blank/t-blank.vproj",
-      "LastOpened": 1795289812
-    },
-    {
-      "Name": "Untitled",
-      "Path": "/home/v1tr10l7/dev/vortex-v2/Sandbox/vortex-project.vproj",
-      "LastOpened": 1795287272
     }
   ],
   "Editor": {
@@ -38,7 +63,7 @@
   "Graphics": {
     "RendererAPI": "Vulkan",
     "PreferredGpu": "",
-    "VSync": false
+    "VSync": true
   },
   "Viewport": {
     "FieldOfView": 75.0,
@@ -59,7 +84,7 @@
     "MoveSpeed": 1.0,
     "FastMultiplier": 10.0,
     "LookSensitivity": 10.0,
-    "InvertY": false
+    "InvertY": true
   },
   "Shortcuts": []
 }
