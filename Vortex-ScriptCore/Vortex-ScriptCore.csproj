@@ -16,7 +16,6 @@
   <ItemGroup>
       <Compile Include="Source/Core/FormatUtils.cs" />
       <Compile Include="Source/Core/Input.cs" />
-      <Compile Include="Source/Core/InternalCalls.cs" />
       <Compile Include="Source/Core/KeyCode.cs" />
       <Compile Include="Source/Core/MouseCode.cs" />
       <Compile Include="Source/Core/Log.cs" />
@@ -28,9 +27,20 @@
       <Compile Include="Source/Math/Vector2.cs" />
       <Compile Include="Source/Math/Vector3.cs" />
       <Compile Include="Source/Math/Vector4.cs" />
+      <Compile Include="Source/Native/Native.Components.cs" />
+      <Compile Include="Source/Native/Native.Input.cs" />
+      <Compile Include="Source/Native/Native.Log.cs" />
+      <Compile Include="Source/Native/Native.Math.cs" />
+      <Compile Include="Source/Native/Native.Physics.cs" />
+      <Compile Include="Source/Native/Native.Renderer.cs" />
+      <Compile Include="Source/Native/Native.Scene.cs" />
+      <Compile Include="Source/Physics/Physics.cs" />
+      <Compile Include="Source/Renderer/Renderer2D.cs" />
+      <Compile Include="Source/Renderer/Viewport.cs" />
+      <Compile Include="Source/Renderer/Window.cs" />
       <Compile Include="Source/Scene/Actor.cs" />
       <Compile Include="Source/Scene/Components.cs" />
-      <Compile Include="Source/Physics/Physics.cs" />
+      <Compile Include="Source/Scene/Scene.cs" />
   </ItemGroup>
 
   <ItemGroup>

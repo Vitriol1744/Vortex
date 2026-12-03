@@ -30,7 +30,7 @@ namespace Vortex
 			RaycastHit result = default;
 			bool found = false;
 			ulong ignored = ignore is null ? 0xFFFFFFFFUL : ignore.ID;
-			unsafe { InternalCalls.Physics_Raycast(&origin, &direction, maxDistance, ignored, &result, &found); }
+			unsafe { Native.Physics_Raycast(&origin, &direction, maxDistance, ignored, &result, &found); }
 			hit = result;
 			return found;
 		}

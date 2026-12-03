@@ -10,6 +10,7 @@
 
 import Prism.Memory.Scope;
 import Prism.String.String;
+import Prism.String.StringView;
 
 namespace Vortex::Editor
 {
@@ -23,7 +24,8 @@ namespace Vortex::Editor
 
     /// Builds the project's C# scripts in the background (dotnet build) and
     /// hot-reloads the assembly when it succeeds. Optionally watches the
-    /// sources and rebuilds on change.
+    /// sources and rebuilds on change. Until a project is set, it builds the
+    /// engine's Sandbox scripts.
     ///
     /// The assembly is only swapped while editing: a build that finishes in
     /// Play is reloaded when the scene stops, since a reload destroys every
@@ -31,6 +33,15 @@ namespace Vortex::Editor
     class ScriptBuildService
     {
       public:
+        /// Builds and watches the scripts of the project in `projectRoot`:
+        /// writes its csproj (Assets/**/*.cs into `assemblyPath`, relative to
+        /// the root), points the script engine at that assembly, loads it if
+        /// it's already built and starts an incremental build.
+        void                    SetProject(StringView projectRoot, StringView assemblyPath,
+                                           bool sceneRunning);
+        /// The directory whose .cs files are the scripts.
+        inline const String&    SourceRoot() const { return m_SourceRoot; }
+
         /// Starts a build; while one runs, queues another. `incremental`
         /// lets dotnet skip what didn't change (the watcher's builds).
         void                    Build(bool incremental = false);
@@ -48,6 +59,10 @@ namespace Vortex::Editor
         inline bool             HasPendingChanges() const { return m_ChangeAge >= 0.0f; }
 
       private:
+        /// The csproj dotnet builds; empty = the Sandbox one.
+        String           m_ProjectFile{};
+        String           m_SourceRoot = "Sandbox";
+
         Scope<Process>   m_Task     = nullptr;
         ScriptBuildState m_State    = ScriptBuildState::eIdle;
         String           m_Output{};
@@ -68,6 +83,6 @@ namespace Vortex::Editor
         void             Reload();
         void             Watch(f32 deltaTime);
         /// A fingerprint of the script sources (paths, sizes, times).
-        static u64       ScanSources();
+        u64              ScanSources() const;
     };
 } // namespace Vortex::Editor

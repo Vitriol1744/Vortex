@@ -15,6 +15,7 @@
 #include <Coral/String.hpp>
 #include <Coral/TypeCache.hpp>
 #include <Vortex/Core/Core.hpp>
+#include <Vortex/Script/Glue/ICall.hpp>
 #include <Vortex/Script/Glue/ScriptGlue.hpp>
 #include <Vortex/Window/Input/Keyboard.hpp>
 
@@ -55,12 +56,14 @@ namespace Vortex
 
         void Input_IsKeyPressed(i16 keycode, bool* outIsPressed)
         {
+            VtICallValidatePointerVoid(outIsPressed);
             *outIsPressed
                 = Keyboard::IsKeyPressed(static_cast<Input::KeyCode>(keycode));
         }
 
         void Input_IsKeyReleased(i16 keycode, bool* outIsPressed)
         {
+            VtICallValidatePointerVoid(outIsPressed);
             *outIsPressed
                 = !Keyboard::IsKeyPressed(static_cast<Input::KeyCode>(keycode));
         }
@@ -70,15 +73,9 @@ namespace Vortex
             VtCoreTrace("Registering internal calls for assembly: {}",
                         coreAssembly.GetName().data());
 
-            coreAssembly.AddInternalCall(
-                "Vortex.InternalCalls", "Log_LogMessage",
-                reinterpret_cast<void*>(&Log_LogMessage));
-            coreAssembly.AddInternalCall(
-                "Vortex.InternalCalls", "Input_IsKeyPressed",
-                reinterpret_cast<void*>(&Input_IsKeyPressed));
-            coreAssembly.AddInternalCall(
-                "Vortex.InternalCalls", "Input_IsKeyReleased",
-                reinterpret_cast<void*>(&Input_IsKeyReleased));
+            VtICallRegister(coreAssembly, Log_LogMessage);
+            VtICallRegister(coreAssembly, Input_IsKeyPressed);
+            VtICallRegister(coreAssembly, Input_IsKeyReleased);
 
             VtCoreTrace("Registered internal calls for assembly: {}",
                         coreAssembly.GetName().data());

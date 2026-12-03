@@ -163,6 +163,10 @@ namespace Vortex::Editor
             {config.Metadata.Name, Path(project.ConfigPath()), event.Time});
         SavePreferences();
 
+        // Its scripts, before its scene creates script instances.
+        Scripts.SetProject(StringView(project.Path().Raw()),
+                           StringView(config.ScriptModulePath.Raw()), Scenes.IsRunning());
+
         // A project without a start scene (or with a stale path) keeps the
         // scene that's open.
         Path startScene = Path(project.Path()) / config.StartScenePath;

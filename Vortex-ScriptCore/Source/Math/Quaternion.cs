@@ -16,6 +16,8 @@ namespace Vortex
 		public float Y;
 		public float Z;
 		public float W;
+		/// <summary>No rotation: (0, 0, 0, 1).</summary>
+		public static Quaternion Identity => new Quaternion(0.0f, 0.0f, 0.0f, 1.0f);
 
 		public Quaternion(float x, float y, float z, float w)
 		{

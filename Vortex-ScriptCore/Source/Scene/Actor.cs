@@ -75,7 +75,7 @@ namespace Vortex
 			if (HasComponent<T>())
 				return GetComponent<T>();
 
-			unsafe { InternalCalls.Actor_CreateComponent(ID, typeof(T)); }
+			unsafe { Native.Actor_CreateComponent(ID, typeof(T)); }
 			var component = new T { Actor = this };
 			m_ComponentCache.Add(typeof(T), component);
 			return component;
@@ -83,12 +83,12 @@ namespace Vortex
 
 		public bool HasComponent<T>() where T : Component
 		{
-			unsafe { return InternalCalls.Actor_HasComponent(ID, typeof(T)); }
+			unsafe { return Native.Actor_HasComponent(ID, typeof(T)); }
 		}
 
 		public bool HasComponent(Type type)
 		{
-			unsafe { return InternalCalls.Actor_HasComponent(ID, type); }
+			unsafe { return Native.Actor_HasComponent(ID, type); }
 		}
 
 		public T? GetComponent<T>() where T : Component, new()
@@ -116,7 +116,7 @@ namespace Vortex
 			Type componentType = typeof(T);
 			bool removed;
 
-			unsafe { removed = InternalCalls.Actor_RemoveComponent(ID, componentType); }
+			unsafe { removed = Native.Actor_RemoveComponent(ID, componentType); }
 
 			if (removed && m_ComponentCache.ContainsKey(componentType))
 				m_ComponentCache.Remove(componentType);
@@ -143,7 +143,7 @@ namespace Vortex
 			if (entity is null) 
 				return false;
 			
-			unsafe { return InternalCalls.Scene_IsActorValid(entity.ID); }
+			unsafe { return Native.Scene_IsActorValid(entity.ID); }
 		}
 
 		public override int GetHashCode() => (int)ID;

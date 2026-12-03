@@ -6,6 +6,7 @@
  */
 using System;
 using Coral.Managed.Interop;
+using System.Runtime.InteropServices;
 
 namespace Vortex
 {
@@ -18,10 +19,68 @@ namespace Vortex
     {
         public string? Tag
         {
-            get { unsafe { return InternalCalls.TagComponent_GetTag(Actor.ID); } }
-            set { unsafe { InternalCalls.TagComponent_SetTag(Actor.ID, value); } }
+            get { unsafe { return Native.TagComponent_GetTag(Actor.ID); } }
+            set { unsafe { Native.TagComponent_SetTag(Actor.ID, value); } }
         }    
     }
+
+	public enum ProjectionType : uint
+	{
+		Orthographic = 0,
+		Perspective = 1,
+	}
+
+	// Must match the C++ CameraData (ScriptEngine.cpp) field for field.
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct CameraData
+	{
+		public ProjectionType Projection;
+		public float FieldOfView;
+		public float PerspectiveNear;
+		public float PerspectiveFar;
+		public float OrthographicSize;
+		public float OrthographicNear;
+		public float OrthographicFar;
+		public Bool32 Primary;
+		public Bool32 FixedAspectRatio;
+		public float AspectRatio;
+	}
+
+	/// <summary>
+	/// A view into the scene, looking down -Z from the actor. The Primary one
+	/// is what the game renders through.
+	/// </summary>
+	public class CameraComponent : Component
+	{
+		private CameraData Data
+		{
+			get
+			{
+				CameraData data = default;
+				unsafe { Native.CameraComponent_GetData(Actor.ID, &data); }
+				return data;
+			}
+			set
+			{
+				unsafe { Native.CameraComponent_SetData(Actor.ID, &value); }
+			}
+		}
+
+		// Each setter reads the whole camera, changes one field and writes it back.
+		public ProjectionType Projection { get => Data.Projection; set { var d = Data; d.Projection = value; Data = d; } }
+		/// <summary>Vertical, in degrees.</summary>
+		public float FieldOfView { get => Data.FieldOfView; set { var d = Data; d.FieldOfView = value; Data = d; } }
+		public float PerspectiveNear { get => Data.PerspectiveNear; set { var d = Data; d.PerspectiveNear = value; Data = d; } }
+		public float PerspectiveFar { get => Data.PerspectiveFar; set { var d = Data; d.PerspectiveFar = value; Data = d; } }
+		/// <summary>World units from the bottom to the top of the view.</summary>
+		public float OrthographicSize { get => Data.OrthographicSize; set { var d = Data; d.OrthographicSize = value; Data = d; } }
+		public float OrthographicNear { get => Data.OrthographicNear; set { var d = Data; d.OrthographicNear = value; Data = d; } }
+		public float OrthographicFar { get => Data.OrthographicFar; set { var d = Data; d.OrthographicFar = value; Data = d; } }
+		public bool Primary { get => Data.Primary; set { var d = Data; d.Primary = value; Data = d; } }
+		/// <summary>Keep AspectRatio instead of following the viewport's shape.</summary>
+		public bool FixedAspectRatio { get => Data.FixedAspectRatio; set { var d = Data; d.FixedAspectRatio = value; Data = d; } }
+		public float AspectRatio { get => Data.AspectRatio; set { var d = Data; d.AspectRatio = value; Data = d; } }
+	}
 
 	public class TransformComponent : Component
 	{
@@ -32,14 +91,14 @@ namespace Vortex
 				unsafe
 				{
 					Transform transform;
-					InternalCalls.TransformComponent_GetTransform(Actor.ID, &transform);
+					Native.TransformComponent_GetTransform(Actor.ID, &transform);
 					return transform;
 				}
 			}
 
 			set
 			{
-				unsafe { InternalCalls.TransformComponent_SetTransform(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetTransform(Actor.ID, &value); }
 			}
 		}
 
@@ -48,7 +107,7 @@ namespace Vortex
 		// 	get
 		// 	{
 		// 		Transform result;
-		// 		unsafe { InternalCalls.TransformComponent_GetWorldSpaceTransform(Actor.ID, &result); }
+		// 		unsafe { Native.TransformComponent_GetWorldSpaceTransform(Actor.ID, &result); }
 		// 		return result;
 		// 	}
 		// }
@@ -58,13 +117,13 @@ namespace Vortex
 			get
 			{
 				Vector3 result;
-				unsafe { InternalCalls.TransformComponent_GetTranslation(Actor.ID, &result); }
+				unsafe { Native.TransformComponent_GetTranslation(Actor.ID, &result); }
 				return result;
 			}
 
 			set
 			{
-				unsafe { InternalCalls.TransformComponent_SetTranslation(Actor.ID, value); }
+				unsafe { Native.TransformComponent_SetTranslation(Actor.ID, value); }
 			}
 		}
 
@@ -73,13 +132,13 @@ namespace Vortex
 			get
 			{
 				Vector3 result;
-				unsafe { InternalCalls.TransformComponent_GetRotation(Actor.ID, &result); }
+				unsafe { Native.TransformComponent_GetRotation(Actor.ID, &result); }
 				return result;
 			}
 
 			set
 			{
-				unsafe { InternalCalls.TransformComponent_SetRotation(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetRotation(Actor.ID, &value); }
 			}
 		}
 
@@ -88,13 +147,13 @@ namespace Vortex
 			get
 			{
 				Quaternion result;
-				unsafe { InternalCalls.TransformComponent_GetRotationQuat(Actor.ID, &result); }
+				unsafe { Native.TransformComponent_GetRotationQuat(Actor.ID, &result); }
 				return result;
 			}
 
 			set
 			{
-				unsafe { InternalCalls.TransformComponent_SetRotationQuat(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetRotationQuat(Actor.ID, &value); }
 			}
 		}
 
@@ -103,13 +162,13 @@ namespace Vortex
 			get
 			{
 				Vector3 result;
-				unsafe { InternalCalls.TransformComponent_GetScale(Actor.ID, &result); }
+				unsafe { Native.TransformComponent_GetScale(Actor.ID, &result); }
 				return result;
 			}
 
 			set
 			{
-				unsafe { InternalCalls.TransformComponent_SetScale(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetScale(Actor.ID, &value); }
 			}
 		}
 
@@ -118,19 +177,19 @@ namespace Vortex
 			get
 			{
 				Matrix4 result;
-				unsafe { InternalCalls.TransformComponent_GetTransformMatrix(Actor.ID, &result); }
+				unsafe { Native.TransformComponent_GetTransformMatrix(Actor.ID, &result); }
 				return result;
 			}
 
 			set
 			{
-				unsafe { InternalCalls.TransformComponent_SetTransformMatrix(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetTransformMatrix(Actor.ID, &value); }
 			}
 		}
 
 		public void SetRotation(Quaternion rotation)
 		{
-			unsafe { InternalCalls.TransformComponent_SetRotationQuat(Actor.ID, &rotation); }
+			unsafe { Native.TransformComponent_SetRotationQuat(Actor.ID, &rotation); }
 		}
 	}
 }
@@ -155,19 +214,19 @@ namespace Vortex
 			get
 			{
 				Vector3 result;
-				unsafe { InternalCalls.RigidBodyComponent_GetLinearVelocity(Actor.ID, &result); }
+				unsafe { Native.RigidBodyComponent_GetLinearVelocity(Actor.ID, &result); }
 				return result;
 			}
 
 			set
 			{
-				unsafe { InternalCalls.RigidBodyComponent_SetLinearVelocity(Actor.ID, &value); }
+				unsafe { Native.RigidBodyComponent_SetLinearVelocity(Actor.ID, &value); }
 			}
 		}
 
 		public void AddForce(Vector3 force, ForceMode mode = ForceMode.Force)
 		{
-			unsafe { InternalCalls.RigidBodyComponent_AddForce(Actor.ID, &force, mode); }
+			unsafe { Native.RigidBodyComponent_AddForce(Actor.ID, &force, mode); }
 		}
 
 		public void AddImpulse(Vector3 impulse) => AddForce(impulse, ForceMode.Impulse);

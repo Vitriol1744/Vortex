@@ -53,6 +53,19 @@ namespace Vortex
 			};
 		}
 
+        public static Matrix4 Rotate(Quaternion q)
+        {
+            float xx = q.X * q.X, yy = q.Y * q.Y, zz = q.Z * q.Z;
+            float xy = q.X * q.Y, xz = q.X * q.Z, yz = q.Y * q.Z;
+            float wx = q.W * q.X, wy = q.W * q.Y, wz = q.W * q.Z;
+
+            var m = new Matrix4(1.0f);
+            m.D00 = 1f - 2f * (yy + zz); m.D01 = 2f * (xy - wz);      m.D02 = 2f * (xz + wy);
+            m.D10 = 2f * (xy + wz);      m.D11 = 1f - 2f * (xx + zz); m.D12 = 2f * (yz - wx);
+            m.D20 = 2f * (xz - wy);      m.D21 = 2f * (yz + wx);      m.D22 = 1f - 2f * (xx + yy);
+            return m;
+        }
+
 		public static Matrix4 Scale(Vector3 scale)
 		{
 			return new Matrix4(1.0f)
@@ -72,11 +85,20 @@ namespace Vortex
 				D22 = scale
 			};
 		}
+        public static Matrix4 TRS(Vector3 t, Quaternion r, Vector3 s)
+        {
+            Matrix4 m = Rotate(r);
+            m.D00 *= s.X; m.D10 *= s.X; m.D20 *= s.X;   // column 0 scaled by X
+            m.D01 *= s.Y; m.D11 *= s.Y; m.D21 *= s.Y;   // column 1 scaled by Y
+            m.D02 *= s.Z; m.D12 *= s.Z; m.D22 *= s.Z;   // column 2 scaled by Z
+            m.D03 = t.X;  m.D13 = t.Y;  m.D23 = t.Z;    // column 3 = translation
+            return m;
+        }
 
 		public static Matrix4 LookAt(Vector3 eye, Vector3 center, Vector3 up)
 		{
 			Matrix4 result = new Matrix4();
-			unsafe { InternalCalls.Matrix4_LookAt(&eye, &center, &up, &result); }
+			unsafe { Native.Matrix4_LookAt(&eye, &center, &up, &result); }
 			return result;
 		}
 

@@ -33,6 +33,19 @@ namespace Vortex
         String          DefaultText{};
     };
 
+    /// The area the game is shown in, as scripts see it (Vortex.Viewport.Main).
+    /// Position is in pixels relative to the main window's client area, the
+    /// space mouse positions are reported in.
+    struct ScriptViewportInfo
+    {
+        f32  X       = 0.0f;
+        f32  Y       = 0.0f;
+        u32  Width   = 0;
+        u32  Height  = 0;
+        bool Hovered = false;
+        bool Focused = false;
+    };
+
     /// A Vortex.Actor subclass of the app assembly.
     struct ScriptClassInfo
     {
@@ -77,6 +90,9 @@ namespace Vortex
         bool VT_SCRIPT_API       IsLoaded();
         /// Path of the app assembly (the game's scripts).
         StringView VT_SCRIPT_API AppAssemblyPath();
+        /// Where the next (re)load reads the app assembly from (a project's
+        /// ScriptModulePath). Takes effect on ReloadAssembly.
+        void VT_SCRIPT_API       SetAppAssemblyPath(StringView path);
         /// Changes on every (re)load, so callers can drop cached data.
         u64 VT_SCRIPT_API        Generation();
         /// Every concrete Vortex.Actor subclass, sorted by name. Built on
@@ -85,6 +101,14 @@ namespace Vortex
         const Vector<ScriptClassInfo>& VT_SCRIPT_API Classes();
         /// Null if the app assembly has no such script class.
         const ScriptClassInfo* VT_SCRIPT_API FindClass(StringView fullName);
+
+        /// Sets the viewport scripts see as Vortex.Viewport.Main. The editor
+        /// sets it from its game view every frame; without a call (or after
+        /// ResetMainViewport) it is the whole main window.
+        void VT_SCRIPT_API SetMainViewport(const ScriptViewportInfo& viewport);
+        void VT_SCRIPT_API ResetMainViewport();
+        /// The viewport scripts currently see.
+        ScriptViewportInfo VT_SCRIPT_API MainViewport();
 
         /// Whether `entityID` has a live instance (Play mode).
         bool VT_SCRIPT_API HasInstance(u64 entityID);

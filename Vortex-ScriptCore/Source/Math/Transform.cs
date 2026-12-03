@@ -30,7 +30,7 @@ namespace Vortex
 		public static Transform operator *(Transform a, Transform b)
 		{
 			Transform result;
-			unsafe { InternalCalls.TransformMultiply_Native(&a, &b, &result); }
+			unsafe { Native.TransformMultiply_Native(&a, &b, &result); }
 			return result;
 		}
 		public override bool Equals(object? obj) => obj is Transform other && Equals(other);
