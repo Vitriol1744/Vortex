@@ -14,10 +14,13 @@ static hosting would serve it.
 
   horizon_server.py package [--version 0.2.0]   pack bin/Nexus into a release
   horizon_server.py fake --version 0.0.1        a tiny stub release, for testing
+  horizon_server.py seed                        a set of dummy releases (stable,
+                                                preview, nightly)
   horizon_server.py list                        releases in the manifest
   horizon_server.py remove 0.0.1                delete a release
   horizon_server.py verify                      re-check sizes and hashes
-  horizon_server.py serve [--port 8000]         serve it on localhost
+  horizon_server.py serve [--port 8000]         serve it on localhost (seeds
+                                                the dummy releases if empty)
 
 Horizon reads http://localhost:8000/manifest.json by default.
 """
@@ -119,7 +122,7 @@ def git_commit() -> str:
 
 
 def publish(root: Path, version: str, channel: str, notes: str, stage: Path,
-            components: dict | None = None) -> dict:
+            components: dict | None = None, date: str | None = None) -> dict:
     """Packs `stage` (one top-level directory) into
     releases/<version>/vortex-<version>-<platform>.tar.gz and records it."""
     manifest = load_manifest(root)
@@ -156,7 +159,7 @@ def publish(root: Path, version: str, channel: str, notes: str, stage: Path,
         manifest["releases"].append(release)
     release.update({
         "channel": channel,
-        "date": dt.date.today().isoformat(),
+        "date": date or dt.date.today().isoformat(),
         "notes": notes,
         "components": components or {"nexus": version, "vortex": version},
     })
@@ -252,9 +255,10 @@ echo "Nexus stub {version} started with: $*"
 """
 
 
-def cmd_fake(args) -> None:
-    root = Path(args.root)
-    version = args.version or next_version(load_manifest(root))
+def publish_stub(root: Path, version: str, channel: str, notes: str, size_mb: int,
+                 components: dict | None = None, date: str | None = None) -> dict:
+    """Packs a stub editor (a shell script standing in for Nexus) as a release."""
+    root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="horizon-stage-", dir=root.parent) as tmp:
         stage = Path(tmp) / f"vortex-{version}"
         (stage / "lib").mkdir(parents=True)
@@ -263,15 +267,75 @@ def cmd_fake(args) -> None:
         nexus.write_text(STUB_NEXUS.format(version=version))
         nexus.chmod(0o755)
         (stage / "VERSION").write_text(f"{version}\nstub\n")
-        if args.size_mb:
+        if size_mb:
             # Random bytes don't compress, so the archive really is this
             # big and the progress bar has something to show.
             with (stage / "assets" / "padding.bin").open("wb") as file:
-                for _ in range(args.size_mb):
+                for _ in range(size_mb):
                     file.write(os.urandom(1 << 20))
         print(f"Packaging stub Vortex {version}")
-        publish(root, version, args.channel, args.notes or "Stub release for testing Horizon.",
-                stage)
+        return publish(root, version, channel, notes, stage, components, date)
+
+
+def cmd_fake(args) -> None:
+    root = Path(args.root)
+    version = args.version or next_version(load_manifest(root))
+    publish_stub(root, version, args.channel, args.notes or "Stub release for testing Horizon.",
+                 args.size_mb)
+
+
+# -- seed: a believable release history, all stubs ---------------------------
+
+
+# (version, channel, date, size in MB, components, notes). Stub archives: the
+# "editor" is the shell script above, so installing and launching them works
+# without a real build. Sizes vary so the download progress has something to
+# show; 0.2.0 is big enough to watch with `serve --throttle 1024`.
+DUMMY_RELEASES = [
+    ("0.1.0", "stable", "2026-09-14", 2, None,
+     "First public build of the Vortex editor.\n"
+     "- Nexus: scene hierarchy, inspector, content browser, viewport gizmos\n"
+     "- Vulkan renderer with PBR materials and HDR environments\n"
+     "- C# scripting through .NET 9"),
+    ("0.1.1", "stable", "2026-10-02", 2, None,
+     "Bug-fix release.\n"
+     "- Fixed a crash when closing a project with unsaved scenes\n"
+     "- Fixed gizmos drawing behind meshes on Wayland\n"
+     "- The content browser remembers its folder between sessions"),
+    ("0.2.0-preview.1", "preview", "2026-11-03", 4, None,
+     "Preview of 0.2.0: PhysX rigid bodies and the render graph. "
+     "Expect rough edges."),
+    ("0.2.0", "stable", "2026-11-21", 24, None,
+     "Physics and launcher release.\n"
+     "- Rigid bodies, colliders and character controllers (PhysX 5)\n"
+     "- Render graph with bloom and an on-disk SPIR-V cache\n"
+     "- Horizon: install, update and launch engine versions, project templates\n"
+     "- HDR environments decode on a worker thread"),
+    ("0.2.1", "stable", "2026-11-28", 6, {"nexus": "0.2.1", "vortex": "0.2.0"},
+     "Editor-only fix-up on the 0.2.0 engine.\n"
+     "- Settings overlay no longer loses edits when it's closed with Escape\n"
+     "- Scene hierarchy drag and drop between parents"),
+    ("0.3.0-preview.1", "preview", "2026-11-29", 8, None,
+     "Preview of 0.3.0.\n"
+     "- Audio: miniaudio backend, mixer, 3D spatialization\n"
+     "- Undo/redo in the editor (partial)"),
+    ("0.3.0-nightly", "nightly", None, 3, None,
+     "Nightly build of master. Not tested; may not start."),
+]
+
+
+def cmd_seed(args) -> None:
+    root = Path(args.root)
+    existing = {r["version"] for r in load_manifest(root)["releases"]}
+    published = 0
+    for version, channel, date, size_mb, components, notes in DUMMY_RELEASES:
+        if version in existing and not args.force:
+            print(f"  {version} already published (--force to repack it)")
+            continue
+        publish_stub(root, version, channel, notes,
+                     0 if args.small else size_mb, components, date)
+        published += 1
+    print(f"Seeded {published} dummy release(s) into {root}")
 
 
 # -- list / remove / verify --------------------------------------------------
@@ -359,6 +423,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def cmd_serve(args) -> None:
     root = Path(args.root).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    if not load_manifest(root)["releases"] and not args.no_seed:
+        print("No releases yet; publishing the dummy ones (--no-seed to serve it empty)")
+        cmd_seed(argparse.Namespace(root=str(root), force=False, small=False))
     if not (root / "manifest.json").exists():
         save_manifest(root, {"releases": []})
     ReleaseHandler.throttle = int(args.throttle * 1024)
@@ -404,6 +471,13 @@ def main() -> None:
                       help="pad the archive to roughly this size")
     fake.set_defaults(func=cmd_fake)
 
+    seed = commands.add_parser("seed", help="publish a set of dummy releases")
+    seed.add_argument("--force", action="store_true",
+                      help="repack releases that already exist")
+    seed.add_argument("--small", action="store_true",
+                      help="no padding: every archive is a few hundred bytes")
+    seed.set_defaults(func=cmd_seed)
+
     commands.add_parser("list", help="list releases").set_defaults(func=cmd_list)
 
     remove = commands.add_parser("remove", help="delete a release")
@@ -419,6 +493,8 @@ def main() -> None:
                        help="address to listen on; 0.0.0.0 for the whole network")
     serve.add_argument("--throttle", type=float, default=0, metavar="KB/S",
                        help="limit each download's speed, to watch progress")
+    serve.add_argument("--no-seed", action="store_true",
+                       help="don't publish the dummy releases into an empty manifest")
     serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()
