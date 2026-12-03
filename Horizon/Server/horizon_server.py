@@ -13,6 +13,7 @@ directory (Horizon/Server/www by default), so it's served the same way real
 static hosting would serve it.
 
   horizon_server.py package [--version 0.2.0]   pack bin/Nexus into a release
+  horizon_server.py package --installed DIR     pack a `cmake --install` tree
   horizon_server.py fake --version 0.0.1        a tiny stub release, for testing
   horizon_server.py seed                        a set of dummy releases (stable,
                                                 preview, nightly)
@@ -198,10 +199,33 @@ def copy_tree(source: Path, destination: Path) -> None:
                     ignore=shutil.ignore_patterns("*.pdb", ".DS_Store"))
 
 
+def package_installed(root: Path, version: str, args) -> None:
+    """Packs a directory `cmake --install` produced (Nexus, lib/, assets/,
+    DotNet/, RUNPATHs already relative) as it is."""
+    installed = Path(args.installed).resolve()
+    executable = installed / ("Nexus.exe" if host_platform().startswith("windows") else "Nexus")
+    if not executable.exists():
+        sys.exit(f"No {executable.name} in {installed}; run "
+                 "`cmake --install <build> --component Nexus --prefix <dir>` first")
+
+    with tempfile.TemporaryDirectory(prefix="horizon-stage-", dir=root.parent) as tmp:
+        stage = Path(tmp) / f"vortex-{version}"
+        print(f"Packaging Vortex {version} from {installed}")
+        # Keep the libraries' soname symlinks as symlinks.
+        shutil.copytree(installed, stage, symlinks=True)
+        (stage / "VERSION").write_text(f"{version}\n{git_commit()}\n")
+        notes = args.notes or f"Built from {git_commit() or 'the working tree'}."
+        publish(root, version, args.channel, notes, stage)
+
+
 def cmd_package(args) -> None:
     root = Path(args.root)
     manifest = load_manifest(root)
     version = args.version or next_version(manifest)
+    if args.installed:
+        root.mkdir(parents=True, exist_ok=True)
+        package_installed(root, version, args)
+        return
     editor = Path(args.editor).resolve()
     if not editor.exists():
         sys.exit(f"No editor at {editor}; build it first (./build.sh -t Nexus)")
@@ -459,6 +483,10 @@ def main() -> None:
     package.add_argument("--notes", default="", help="release notes shown in Horizon")
     package.add_argument("--editor", default=str(REPO_ROOT / "bin" / "Nexus"),
                          help="the Nexus executable (default: %(default)s)")
+    package.add_argument("--installed", metavar="DIR",
+                         help="pack this `cmake --install --component Nexus` "
+                              "directory as it is, instead of collecting --editor's "
+                              "libraries")
     package.add_argument("--keep-symbols", action="store_true",
                          help="don't strip debug info (the archive gets much bigger)")
     package.set_defaults(func=cmd_package)

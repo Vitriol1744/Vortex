@@ -1,0 +1,144 @@
+#
+# Created by v1tr10l7 on 03.12.2026. Copyright (c) 2024-2026, Szymon Zemke
+# <v1tr10l7@proton.me>
+#
+# SPDX-License-Identifier: MIT
+#
+# Builds the editor (Release) on every push to master and replaces the
+# "nightly" GitHub release with it:
+#
+#   vortex-<version>-linux-x86_64.tar.gz   Nexus + lib/ + assets/ + DotNet/
+#   manifest.json                          Horizon's release manifest
+#
+# Horizon can install it directly: set its manifest URL to
+#   https://github.com/<owner>/<repo>/releases/download/nightly/manifest.json
+#
+# Built in an Arch Linux container, the same toolchain Vortex is developed
+# with (clang, CMake 4, system fmt, .NET 10). The binaries therefore need a
+# glibc at least as new as Arch's.
+#
+# Run it locally with act (https://github.com/nektos/act); the publish step is
+# skipped there, the tarball lands in --artifact-server-path instead:
+#
+#   act push -j linux --artifact-server-path /tmp/vortex-artifacts
+name: Nightly
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+# Creating releases and moving the tag.
+permissions:
+  contents: write
+
+# A newer push cancels the build still running for an older one.
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+env:
+  VERSION: 0.3.0-nightly
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 3G
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 300
+
+    steps:
+      # git must exist before checkout, or actions/checkout downloads a
+      # tarball without submodule support. nodejs runs the JavaScript actions
+      # inside this container under act (GitHub mounts its own).
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git clang lld cmake ninja python pigz ccache \
+            dotnet-sdk github-cli nodejs \
+            vulkan-headers vulkan-icd-loader fmt curl zlib pkgconf \
+            libx11 libxcb libxkbcommon libxrandr libxinerama libxcursor libxi \
+            wayland wayland-protocols gtk3
+
+      - uses: actions/checkout@v4
+
+      # Several submodules use SSH URLs (git@github.com:...), which need a key
+      # CI doesn't have; they're all public, so fetch them over HTTPS. The
+      # longer prefix wins, which also fixes the "git@github.com:/Owner" ones.
+      # DirectXShaderCompiler, openal-soft, SPIRV-Reflect, reflect-cpp and
+      # magic_enum aren't built, so they're skipped.
+      - name: Fetch submodules
+        run: |
+          git config --global --add safe.directory '*'
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+          skip='directxshadercompiler|openal-soft|SPIRV-Reflect|reflect-cpp|magic_enum'
+          paths=$(git config --file .gitmodules --get-regexp '\.path$' | awk '{print $2}' | grep -Ev "$skip")
+          git submodule update --init --depth 1 --jobs 8 -- $paths
+          (cd Vortex-Engine/vendor/shaderc && python3 utils/git-sync-deps)
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-release-${{ github.sha }}
+          restore-keys: ccache-linux-release-
+
+      # Before the install: it copies DotNet/.
+      - name: Build Vortex-ScriptCore
+        run: dotnet build Vortex-ScriptCore/Vortex-ScriptCore.csproj -c Release
+
+      # build.sh picks clang and ccache and sizes the jobs by RAM. --install
+      # runs `cmake --install --component Nexus`: Nexus, the libraries it
+      # loads (RUNPATHs made relative), assets/ and DotNet/ in one directory.
+      - name: Build and install Nexus
+        run: ./build.sh release -t Nexus --install --prefix dist/vortex
+
+      # Packs that directory and writes Horizon's manifest. Release assets are
+      # flat, so the manifest's URLs become bare file names.
+      - name: Package
+        run: |
+          www="dist/www"
+          python3 Horizon/Server/horizon_server.py --root "$www" package \
+            --version "$VERSION" --channel nightly --installed dist/vortex \
+            --notes "Nightly build of ${GITHUB_SHA::7}. Not tested; may not start."
+          python3 - "$www/manifest.json" <<'EOF'
+          import json, sys
+          path = sys.argv[1]
+          manifest = json.load(open(path))
+          for release in manifest["releases"]:
+              for artifact in release["artifacts"]:
+                  artifact["url"] = artifact["url"].rsplit("/", 1)[-1]
+          json.dump(manifest, open(path, "w"), indent=2)
+          EOF
+          ls -lh "$www/releases/$VERSION" "$www/manifest.json"
+
+      # Also on every run's page, for a week: handy when a push breaks the
+      # release, and the way to get the build out of a local act run.
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: vortex-${{ env.VERSION }}-linux-x86_64
+          path: |
+            dist/www/releases/${{ env.VERSION }}/*.tar.gz
+            dist/www/manifest.json
+          retention-days: 7
+
+      # Replaces the previous nightly: the tag moves to this commit. Not
+      # under act, which would publish from a local test run.
+      - name: Publish the nightly release
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          www="dist/www"
+          gh release delete nightly --yes --cleanup-tag || true
+          gh release create nightly \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" \
+            --notes "Automatic build of ${GITHUB_SHA} from master. Linux x86_64. Untested; may not start." \
+            "$www/releases/$VERSION"/*.tar.gz \
+            "$www/manifest.json"

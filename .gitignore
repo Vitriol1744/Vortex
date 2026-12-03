@@ -12,3 +12,9 @@ Horizon/Server/www/
 # FMOD Engine SDK: proprietary, downloaded by each developer (see
 # Vortex-Engine/Source/Vortex/Audio/Plugins/FMOD/CMakeLists.txt).
 Vortex-Engine/vendor/fmod/
+
+# `cmake --install` output (./build.sh --install) and local nightly runs.
+dist/
+# Other build directories (build-release/, build-web/...).
+build-*/
+__pycache__/

@@ -11,6 +11,8 @@
 #   ./build.sh                      host, Debug, into build/
 #   ./build.sh release              host, Release, into build-release/
 #   ./build.sh --run                build, then run Nexus
+#   ./build.sh release --install    build, then install a self-contained
+#                                   editor into dist/Release/ (see --prefix)
 #   ./build.sh android              Android debug APK (gradlew assembleDebug)
 #   ./build.sh android release      Android release APK
 #   ./build.sh android --install    build and install on a connected device
@@ -33,7 +35,11 @@ Options:
   -r, --run               host: run Nexus after building; web: serve it on
                           http://localhost:8080 (with the COOP/COEP headers
                           threads need)
-  -i, --install           android: install the APK on a connected device
+  -i, --install           host: install Nexus, its libraries, assets/ and
+                          DotNet/ into one directory (cmake --install);
+                          android: install the APK on a connected device
+  -p, --prefix DIR        host: where --install puts it
+                          (default: dist/<Config>)
   -j, --jobs N            parallel jobs (host default: by RAM, ~1.5GB a job;
                           android default: gradle's own choice)
   -t, --target NAME       host/web: build only this CMake target (e.g. Nexus)
@@ -50,6 +56,7 @@ run=0
 install=0
 jobs=""
 target=""
+prefix=""
 verbose=0
 passthrough=()
 
@@ -64,6 +71,7 @@ while (($#)); do
         -j | --jobs) jobs="${2:?--jobs needs a number}"; shift ;;
         -j*) jobs="${1#-j}" ;;
         -t | --target) target="${2:?--target needs a name}"; shift ;;
+        -p | --prefix) prefix="${2:?--prefix needs a directory}"; install=1; shift ;;
         -v | --verbose) verbose=1 ;;
         -h | --help) usage; exit 0 ;;
         --) shift; passthrough=("$@"); break ;;
@@ -344,6 +352,19 @@ build_host() {
     shopt -u nullglob
     ((${#libs[@]})) && printf '      %s+ %d engine shared libraries in %s/ (Nexus finds them by RUNPATH)%s\n' \
         "$c_dim" "${#libs[@]}" "${build_dir#"$ROOT"/}/bin" "$c_off"
+
+    if ((install)); then
+        # Only the Nexus component: the vendored libraries' own install rules
+        # (headers, CMake packages) aren't part of the editor.
+        local destination
+        destination="$(realpath -m "${prefix:-$ROOT/dist/$build_type}")"
+        log "Installing into $destination"
+        step="installing into $destination"
+        cmake --install "$build_dir" --component Nexus --prefix "$destination"
+        printf '  Installed: %s  (run it from there: cd %q && ./Nexus)\n' \
+            "$destination" "$destination"
+        ((run)) || return 0
+    fi
 
     local nexus="./bin/Nexus"
     [[ "$build_type" != Debug ]] && nexus="./bin/$build_type/Nexus"

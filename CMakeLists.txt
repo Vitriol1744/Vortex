@@ -8,6 +8,13 @@
 cmake_minimum_required(VERSION 3.28)
 project(Vortex)
 
+# `cmake --install` builds a self-contained editor directory (see
+# Nexus/CMakeLists.txt); by default it goes next to the sources, in dist/.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+  set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/dist" CACHE PATH
+      "Where `cmake --install` puts the editor" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
