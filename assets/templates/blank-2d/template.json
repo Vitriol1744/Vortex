@@ -1,0 +1,8 @@
+{
+  "name": "Blank 2D",
+  "description": "An empty scene with an orthographic camera, for sprites.",
+  "category": "2D",
+  "icon": "image",
+  "order": 5,
+  "startScene": "Assets/Scenes/Main.vscene"
+}
