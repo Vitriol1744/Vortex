@@ -108,6 +108,8 @@ namespace Vortex::Editor
             auto& transformComponent
                 = entity.GetComponent<TransformComponent>();
 
+            if (context.ActiveScene().Parent(entity) != entt::null)
+                ImGui::TextDisabled("Relative to the parent");
             DrawVec3Control("Translation", transformComponent.Translation);
             DrawVec3Control("Scale", transformComponent.Scale);
             Math::Vec3 rotation
@@ -119,32 +121,35 @@ namespace Vortex::Editor
         template <>
         void DrawComponent<CameraComponent>(Actor& entity, EditorContext& context)
         {
-            auto&       cc = entity.GetComponent<CameraComponent>();
+            auto& cc = entity.GetComponent<CameraComponent>();
+
+            ImGui::Checkbox("Primary", &cc.Primary);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The game view renders through the first primary camera.");
 
             const char* projectionTypes[] = {"Orthographic", "Perspective"};
-            const char* currentProjection
-                = projectionTypes[ToUnderlying(cc.Camera.ProjectionType())];
+            int         projection        = static_cast<int>(ToUnderlying(cc.Projection));
+            if (ImGui::Combo("Projection", &projection, projectionTypes, 2))
+                cc.Projection = static_cast<ProjectionType>(projection);
 
-            if (ImGui::BeginCombo("Projection", currentProjection))
+            if (cc.Projection == ProjectionType::ePerspective)
             {
-                for (u32 type = 0; type < 2; type++)
-                {
-                    bool isSelected
-                        = currentProjection == projectionTypes[type];
-                    if (ImGui::Selectable(projectionTypes[type], isSelected))
-                    {
-                        currentProjection = projectionTypes[type];
-                        auto t            = static_cast<ProjectionType>(type);
-                        if (t == ProjectionType::eOrthographic)
-                            ; // cc.Camera.SetOrthographic();
-                        else if (t == ProjectionType::ePerspective)
-                            ; // cc.Camera.SetPerspective();
-                    }
-
-                    if (isSelected) ImGui::SetItemDefaultFocus();
-                }
-                ImGui::EndCombo();
+                ImGui::DragFloat("Field of View", &cc.FieldOfView, 0.25f, 1.0f, 179.0f, "%.1f deg");
+                ImGui::DragFloat("Near", &cc.PerspectiveNear, 0.01f, 0.001f, cc.PerspectiveFar);
+                ImGui::DragFloat("Far", &cc.PerspectiveFar, 1.0f, cc.PerspectiveNear, 100000.0f);
             }
+            else
+            {
+                ImGui::DragFloat("Size", &cc.OrthographicSize, 0.1f, 0.01f, 10000.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("World units from the bottom to the top of the view.");
+                ImGui::DragFloat("Near", &cc.OrthographicNear, 0.1f, -100000.0f, cc.OrthographicFar);
+                ImGui::DragFloat("Far", &cc.OrthographicFar, 0.1f, cc.OrthographicNear, 100000.0f);
+            }
+
+            ImGui::Checkbox("Fixed Aspect Ratio", &cc.FixedAspectRatio);
+            if (cc.FixedAspectRatio)
+                ImGui::DragFloat("Aspect Ratio", &cc.AspectRatio, 0.01f, 0.1f, 10.0f);
         }
 
         template <>
@@ -252,6 +257,29 @@ namespace Vortex::Editor
             Inspector::ScriptComponentPanel(entity, entity.GetComponent<ScriptComponent>(),
                                             context);
         }
+        template <>
+        void DrawComponent<SkyComponent>(Actor& entity, EditorContext& context)
+        {
+            auto& sky = entity.GetComponent<SkyComponent>();
+            char  buffer[512];
+            Memory::Fill(buffer, 0, sizeof(buffer));
+            PathView path = sky.EnvironmentPath;
+            Memory::Copy(buffer, path.Raw(), path.Size() < 511 ? path.Size() : 511);
+            // On Enter, not per keystroke: each change loads an HDR.
+            if (ImGui::InputText("Environment", buffer, sizeof(buffer),
+                                 ImGuiInputTextFlags_EnterReturnsTrue))
+                sky.EnvironmentPath = Path(buffer);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("An equirectangular .hdr, e.g. assets/env/birchwood_4k.hdr.\n"
+                                  "Drawn behind the scene and lighting it.\nPress Enter to load.");
+        }
+
+        template <>
+        void DrawComponent<AudioListenerComponent>(Actor& entity, EditorContext& context)
+        {
+            // Inspector::AudioListenerComponentPanel(entity, entity.GetComponent<AudioListenerComponent>(),
+            //                                 context);
+        }
 
         template <typename T>
         void DrawComponentNode(Actor& entity, StringView name, EditorContext& context)
@@ -280,53 +308,185 @@ namespace Vortex::Editor
         }
     }; // namespace
 
+    namespace
+    {
+        constexpr const char* kActorPayload = "VT_HIERARCHY_ACTOR";
+
+        Actor CreateActor(Scene& scene, const char* name, entt::entity parent)
+        {
+            Actor actor = scene.AddActor();
+            actor.AddComponent<TagComponent>(name);
+            actor.AddComponent<TransformComponent>();
+            // A new child starts at its parent's origin.
+            if (parent != entt::null) scene.SetParent(actor, parent, false);
+            return actor;
+        }
+
+        /// A row of the tree as drawn this frame.
+        struct HierarchyRow
+        {
+            entt::entity Entity;
+            u32          Depth;
+        };
+    } // namespace
+
+    bool SceneHierarchyWindow::IsExpanded(entt::entity actor) const
+    {
+        auto it = m_Expanded.Find(entt::to_integral(actor));
+        return it != m_Expanded.end() && it->Value;
+    }
+    void SceneHierarchyWindow::SetExpanded(entt::entity actor, bool expanded)
+    {
+        m_Expanded[entt::to_integral(actor)] = expanded;
+    }
+
     void SceneHierarchyWindow::OnDraw(EditorContext& context)
     {
-        Scene&               scene    = context.ActiveScene();
-        entt::entity         selected = context.Selection();
+        Scene&       scene    = context.ActiveScene();
+        auto&        registry = scene.Registry();
+        entt::entity selected = context.Selection();
+
+        // Changes wait until the tree is drawn: they reshape it.
+        struct Reparent
+        {
+            entt::entity Child, Parent;
+        };
         Vector<entt::entity> removed;
+        Vector<Reparent>     reparents;
+        Vector<entt::entity> newChildOf;
 
-        // Only the visible rows are drawn: a played scene can have hundreds
-        // of actors (bullet holes, debris).
-        Vector<entt::entity> entities;
-        for (const auto entityID : scene.Registry().view<entt::entity>())
-            entities.PushBack(entityID);
+        // The visible rows, depth-first: an actor's children only when it's
+        // expanded. Only the rows on screen are drawn (ImGuiListClipper): a
+        // played scene can have hundreds of actors (bullet holes, debris).
+        Vector<HierarchyRow> rows;
+        {
+            Vector<HierarchyRow> stack;
+            auto                 roots = scene.RootActors();
+            for (usize i = roots.Size(); i-- > 0;) stack.PushBack({roots[i], 0});
+            while (!stack.Empty())
+            {
+                HierarchyRow row = stack.Back();
+                stack.PopBack();
+                rows.PushBack(row);
+                if (!IsExpanded(row.Entity)) continue;
+                const auto& children = scene.Children(row.Entity);
+                for (usize i = children.Size(); i-- > 0;)
+                    stack.PushBack({children[i], row.Depth + 1});
+            }
+        }
 
+        const f32 indent = ImGui::GetStyle().IndentSpacing;
         ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(entities.Size()));
+        clipper.Begin(static_cast<int>(rows.Size()));
         while (clipper.Step())
         {
-            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+            for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index)
             {
-                const auto  entityID = entities[static_cast<usize>(row)];
+                const auto& row         = rows[static_cast<usize>(index)];
+                entt::entity entityID   = row.Entity;
                 Actor       entity(entityID, scene);
                 const char* tag = "Untagged";
                 if (entity.HasComponent<TagComponent>())
                     tag = entity.GetComponent<TagComponent>();
+                bool hasChildren = !scene.Children(entityID).Empty();
 
                 ImGui::PushID(static_cast<int>(entt::to_integral(entityID)));
+                if (row.Depth) ImGui::Indent(indent * static_cast<f32>(row.Depth));
+
+                // NoTreePushOnOpen: the tree is flattened into rows, each
+                // indented by its depth, so the clipper can skip any of them.
                 ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow
+                                         | ImGuiTreeNodeFlags_OpenOnDoubleClick
                                          | ImGuiTreeNodeFlags_SpanAvailWidth
                                          | ImGuiTreeNodeFlags_AllowOverlap
-                                         | ImGuiTreeNodeFlags_Leaf;
+                                         | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+                if (!hasChildren) flags |= ImGuiTreeNodeFlags_Leaf;
                 if (selected == entityID) flags |= ImGuiTreeNodeFlags_Selected;
 
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 4));
-                bool opened = ImGui::TreeNodeEx("##actor", flags, "%s", tag);
-                if (ImGui::IsItemClicked()) context.Select(entityID);
+                ImGui::SetNextItemOpen(hasChildren && IsExpanded(entityID));
+                ImGui::TreeNodeEx("##actor", flags, "%s", tag);
+                if (ImGui::IsItemToggledOpen())
+                    SetExpanded(entityID, !IsExpanded(entityID));
+                else if (ImGui::IsItemClicked()) context.Select(entityID);
+
+                // Drag an actor onto another to make it a child.
+                if (ImGui::BeginDragDropSource())
+                {
+                    u32 payload = entt::to_integral(entityID);
+                    ImGui::SetDragDropPayload(kActorPayload, &payload, sizeof(payload));
+                    ImGui::TextUnformatted(tag);
+                    ImGui::EndDragDropSource();
+                }
+                if (ImGui::BeginDragDropTarget())
+                {
+                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kActorPayload))
+                    {
+                        auto child = static_cast<entt::entity>(*static_cast<const u32*>(payload->Data));
+                        reparents.PushBack({child, entityID});
+                    }
+                    ImGui::EndDragDropTarget();
+                }
+
+                if (ImGui::BeginPopupContextItem("##actorMenu"))
+                {
+                    context.Select(entityID);
+                    if (ImGui::MenuItem("Create Child Actor")) newChildOf.PushBack(entityID);
+                    if (ImGui::MenuItem("Unparent", nullptr, false,
+                                        scene.Parent(entityID) != entt::null))
+                        reparents.PushBack({entityID, entt::null});
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("Delete")) removed.PushBack(entityID);
+                    ImGui::EndPopup();
+                }
 
                 ImGui::SameLine(ImGui::GetWindowWidth() - 25.0f);
                 bool remove = ImGui::Button("-", ImVec2(20, 20));
                 ImGui::PopStyleVar();
-
-                if (opened) ImGui::TreePop();
                 if (remove) removed.PushBack(entityID);
+
+                if (row.Depth) ImGui::Unindent(indent * static_cast<f32>(row.Depth));
                 ImGui::PopID();
             }
         }
+
+        // Dropping on empty space makes the actor a root. The rows' own
+        // targets win over this one where they overlap (ImGui prefers the
+        // smallest target).
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (ImGui::BeginDragDropTargetCustom(window->InnerRect,
+                                             ImGui::GetID("##hierarchyRoot")))
+        {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kActorPayload))
+                reparents.PushBack(
+                    {static_cast<entt::entity>(*static_cast<const u32*>(payload->Data)),
+                     entt::null});
+            ImGui::EndDragDropTarget();
+        }
+
+        for (const auto& reparent : reparents)
+        {
+            if (!registry.valid(reparent.Child)) continue;
+            if (!scene.SetParent(reparent.Child, reparent.Parent))
+                VtWarnTag("Editor", "Can't parent an actor to itself or to one of its children");
+            else if (reparent.Parent != entt::null)
+                SetExpanded(reparent.Parent, true);
+        }
+        for (auto parent : newChildOf)
+        {
+            if (!registry.valid(parent)) continue;
+            Actor child = CreateActor(scene, "Actor", parent);
+            SetExpanded(parent, true);
+            context.Select(child);
+        }
         for (const auto entityID : removed)
         {
-            if (entityID == context.Selection()) context.ClearSelection();
+            if (!registry.valid(entityID)) continue; // a child of one removed before
+            Actor selection = context.Selection();
+            if (selection
+                && (entityID == context.Selection()
+                    || scene.IsDescendantOf(context.Selection(), entityID)))
+                context.ClearSelection();
             scene.RemoveActor(Actor(entityID, scene));
         }
 
@@ -339,12 +499,13 @@ namespace Vortex::Editor
                                            ImGuiPopupFlags_MouseButtonRight
                                                | ImGuiPopupFlags_NoOpenOverItems))
         {
-            if (ImGui::MenuItem("Add Actor"))
+            if (ImGui::MenuItem("Create Empty Actor"))
+                context.Select(CreateActor(scene, "Actor", entt::null));
+            if (ImGui::MenuItem("Create Sky"))
             {
-                Actor actor = scene.AddActor();
-                actor.AddComponent<TagComponent>("Actor");
-                actor.AddComponent<TransformComponent>();
-                context.Select(actor);
+                Actor sky = CreateActor(scene, "Sky", entt::null);
+                sky.AddComponent<SkyComponent>();
+                context.Select(sky);
             }
             ImGui::EndPopup();
         }
@@ -369,6 +530,8 @@ namespace Vortex::Editor
         DrawComponentNode<RigidBodyComponent>(entity, "Rigid Body", context);
         DrawComponentNode<BoxColliderComponent>(entity, "Box Collider", context);
         DrawComponentNode<SphereColliderComponent>(entity, "Sphere Collider", context);
+        DrawComponentNode<SkyComponent>(entity, "Sky", context);
+        DrawComponentNode<AudioListenerComponent>(entity, "Audio Listener", context);
 
         ImGui::Separator();
         if (ImGui::Button("Add Component", ImVec2(-1.0f, 0.0f)))
@@ -391,6 +554,8 @@ namespace Vortex::Editor
             item.operator()<RigidBodyComponent>("Rigid Body");
             item.operator()<BoxColliderComponent>("Box Collider");
             item.operator()<SphereColliderComponent>("Sphere Collider");
+            item.operator()<SkyComponent>("Sky");
+            // item.operator()<AudioListenerComponent>("Audio Listener");
             ImGui::EndPopup();
         }
     }

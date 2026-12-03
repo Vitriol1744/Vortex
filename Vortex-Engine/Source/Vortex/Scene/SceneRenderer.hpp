@@ -31,7 +31,7 @@ namespace Vortex
      * Renders a Scene as seen by a camera into a SceneRenderTarget, as render
      * graph passes:
      * PBR meshes (static and skinned) lit by a directional light and the
-     * environment (image-based lighting), the environment as a skybox, an
+     * environment (image-based lighting), the scene's sky (SkyComponent), an
      * optional ground grid, then sprites. Any number of views per frame is fine (editor viewport, game
      * view, thumbnails): each gets its own camera data.
      */
@@ -47,6 +47,9 @@ namespace Vortex
             f32        EnvironmentIntensity = 1.0f;
             /// Mip of the radiance map the skybox shows (0 = sharp).
             f32        SkyboxBlur           = 0.0f;
+            /// What views of a scene without a sky (SkyComponent) show
+            /// behind everything; linear, like every color the renderer gets.
+            Math::Vec3 BackgroundColor      = {0.02f, 0.022f, 0.027f};
         };
 
         /// Per-view extras (editor overlays).
@@ -61,7 +64,9 @@ namespace Vortex
 
         VT_SCENE_API Settings&  GetSettings();
 
-        /// The environment lighting every view (and drawn as the skybox).
+        /// The sky environment: lights and backs views of scenes with a
+        /// SkyComponent, which loads it (LoadEnvironmentAsync) on first use.
+        /// Scenes without one get a flat ambient light and BackgroundColor.
         VT_SCENE_API void       SetEnvironment(::Ref<Environment> environment);
         VT_SCENE_API ::Ref<Environment> GetEnvironment();
         /// Loads and bakes an HDR; keeps the current environment on failure.

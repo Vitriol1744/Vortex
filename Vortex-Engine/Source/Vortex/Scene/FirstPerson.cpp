@@ -366,11 +366,9 @@ namespace Vortex::FirstPerson
                     cameraTransform->Translation = eye;
                     cameraTransform->Rotation    = look;
                 }
+                // The view follows the transform (Scene::PrimaryCamera).
                 if (auto* camera = registry.try_get<CameraComponent>(controller.Camera))
-                {
-                    camera->Camera.SetPosition(eye);
-                    camera->Camera.SetRotation(glm::conjugate(look));
-                }
+                    camera->FieldOfView = controller.FieldOfView;
             }
 
             auto* weapon = registry.try_get<WeaponComponent>(entity);
@@ -437,20 +435,5 @@ namespace Vortex::FirstPerson
         if (IsMouseCaptured()) SetCaptured(false);
         s_WasEscape = false;
         s_WasClick  = false;
-    }
-
-    Camera* ActiveCamera(Scene& scene, f32* outFieldOfView)
-    {
-        auto& registry = scene.Registry();
-        for (auto entity : registry.view<FirstPersonControllerComponent>())
-        {
-            const auto& controller = registry.get<FirstPersonControllerComponent>(entity);
-            if (!registry.valid(controller.Camera)) continue;
-            auto* camera = registry.try_get<CameraComponent>(controller.Camera);
-            if (!camera) continue;
-            if (outFieldOfView) *outFieldOfView = controller.FieldOfView;
-            return &camera->Camera;
-        }
-        return nullptr;
     }
 } // namespace Vortex::FirstPerson

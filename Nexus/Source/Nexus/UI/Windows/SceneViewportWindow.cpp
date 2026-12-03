@@ -59,14 +59,6 @@ namespace Vortex::Editor
             return {Vec3(start), glm::normalize(Vec3(end) - Vec3(start))};
         }
 
-        /// The camera Play mode renders with: the scene's first-person
-        /// character's, if it has one.
-        Camera* GameCamera(EditorContext& context, f32* fieldOfView = nullptr)
-        {
-            if (context.Scenes.State() != SceneState::ePlay) return nullptr;
-            return FirstPerson::ActiveCamera(context.ActiveScene(), fieldOfView);
-        }
-
         entt::entity PickEntity(const Ray& ray, Scene& scene)
         {
             entt::entity closest  = entt::null;
@@ -79,8 +71,7 @@ namespace Vortex::Editor
                     && actor.GetComponent<MeshComponent>().Mesh)
                     local = actor.GetComponent<MeshComponent>().Mesh->AABB();
 
-                AABB world = TransformAABB(
-                    local, Mat4(actor.GetComponent<TransformComponent>()));
+                AABB world = TransformAABB(local, scene.WorldTransform(entity));
                 f32  hit   = 0.0f;
                 if (ray.IntersectsAABB(world, hit) && hit < distance)
                 {
@@ -101,9 +92,9 @@ namespace Vortex::Editor
 
     void SceneViewportWindow::OnUpdate(EditorContext& context, float)
     {
-        // The camera flies in edit and simulate mode (play mode belongs to
-        // the game).
-        if (Open && m_Focused && context.Scenes.State() != SceneState::ePlay)
+        // The camera flies in every mode; the game view has its own camera.
+        // Not while the game holds the mouse (it reads the same keys).
+        if (Open && m_Focused && !FirstPerson::IsMouseCaptured())
             context.Camera.Update(context.Preferences.Camera);
     }
 
@@ -113,18 +104,6 @@ namespace Vortex::Editor
         if (size.Width != m_Size.Width || size.Height != m_Size.Height)
             m_Target->Resize(m_Size);
         SceneRenderer::ViewOptions options{};
-        f32 fieldOfView = 75.0f;
-        if (Camera* game = GameCamera(context, &fieldOfView))
-        {
-            f32 aspect = static_cast<f32>(m_Size.Width)
-                       / static_cast<f32>(m_Size.Height ? m_Size.Height : 1);
-            // A near plane close enough for the gun in hand.
-            game->SetPerspective(glm::radians(fieldOfView), aspect, 0.03f, 500.0f);
-            options.DrawGrid = false;
-            SceneRenderer::AddToGraph(Renderer::Graph(), context.ActiveScene(), *game,
-                                      *m_Target, options);
-            return;
-        }
         UpdateProjection(context);
         options.DrawGrid = context.Viewport.ShowGrid;
         SceneRenderer::AddToGraph(Renderer::Graph(), context.ActiveScene(),
@@ -169,14 +148,6 @@ namespace Vortex::Editor
         UI::Image(m_Target->Color(), m_ImageSize);
         bool imageHovered = ImGui::IsItemHovered();
 
-        // Playing a first-person scene: the viewport is the game screen.
-        FirstPerson::SetCaptureAllowed(imageHovered);
-        if (GameCamera(context))
-        {
-            DrawGameHud();
-            return;
-        }
-
         DrawGizmo(context);
         DrawOverlay(context);
 
@@ -186,37 +157,6 @@ namespace Vortex::Editor
             ImVec2 mouse = ImGui::GetMousePos();
             Pick(context, ImVec2(mouse.x - m_ImageMin.x, mouse.y - m_ImageMin.y));
         }
-    }
-
-    void SceneViewportWindow::DrawGameHud()
-    {
-        ImDrawList* draw   = ImGui::GetWindowDrawList();
-        ImVec2      center = {m_ImageMin.x + m_ImageSize.x * 0.5f,
-                              m_ImageMin.y + m_ImageSize.y * 0.5f};
-        bool        captured = FirstPerson::IsMouseCaptured();
-
-        // Crosshair: four ticks around a gap, with a dark outline.
-        constexpr f32 kGap = 5.0f, kLength = 9.0f;
-        const ImVec2  directions[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int pass = 0; pass < 2; ++pass)
-            for (const auto& d : directions)
-            {
-                ImVec2 from{center.x + d.x * kGap, center.y + d.y * kGap};
-                ImVec2 to{center.x + d.x * (kGap + kLength), center.y + d.y * (kGap + kLength)};
-                draw->AddLine(from, to, pass == 0 ? IM_COL32(0, 0, 0, 160) : IM_COL32(255, 255, 255, 230),
-                              pass == 0 ? 4.0f : 2.0f);
-            }
-        draw->AddCircleFilled(center, 1.5f, IM_COL32(255, 255, 255, 230));
-
-        const char* hint
-            = captured ? "WASD move   Space jump   Shift sprint   LMB shoot   Esc release mouse"
-                       : "Click the viewport to play";
-        ImVec2 size = ImGui::CalcTextSize(hint);
-        ImVec2 at{center.x - size.x * 0.5f, m_ImageMin.y + m_ImageSize.y - size.y - 18.0f};
-        draw->AddRectFilled({at.x - 10, at.y - 6}, {at.x + size.x + 10, at.y + size.y + 6},
-                            IM_COL32(0, 0, 0, 140), 6.0f);
-        draw->AddText(at, captured ? IM_COL32(220, 220, 225, 255) : IM_COL32(255, 210, 90, 255),
-                      hint);
     }
 
     void SceneViewportWindow::DrawOverlay(EditorContext& context)
@@ -262,8 +202,12 @@ namespace Vortex::Editor
         Mat4 projection = context.Camera.Projection();
         projection[1][1] *= -1.0f;
 
-        auto& component = selection.GetComponent<TransformComponent>();
-        Mat4  transform = component;
+        // The gizmo works in world space; a child's component is relative
+        // to its parent.
+        Scene&       scene     = context.ActiveScene();
+        auto&        component = selection.GetComponent<TransformComponent>();
+        entt::entity parent    = scene.Parent(selection);
+        Mat4         transform = scene.WorldTransform(selection);
 
         ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
         if (Gizmo == GizmoMode::eRotate) operation = ImGuizmo::ROTATE;
@@ -280,6 +224,7 @@ namespace Vortex::Editor
                              operation, ImGuizmo::LOCAL, glm::value_ptr(transform),
                              nullptr, snap ? snapValues : nullptr);
         if (!ImGuizmo::IsUsing()) return;
+        if (parent != entt::null) transform = glm::inverse(scene.WorldTransform(parent)) * transform;
 
         Vec3 translation, scale, skew;
         Vec4 perspective;

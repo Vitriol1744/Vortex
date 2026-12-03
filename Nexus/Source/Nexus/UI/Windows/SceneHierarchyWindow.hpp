@@ -8,9 +8,13 @@
 
 #include <Nexus/EditorContext.hpp>
 
+import Prism.Containers.UnorderedMap;
+
 namespace Vortex::Editor
 {
-    /// The actors of the active scene; selects, adds and removes them.
+    /// The actors of the active scene as a tree; selects, adds and removes
+    /// them, and parents them by drag and drop (onto an actor: becomes its
+    /// child; onto empty space: becomes a root).
     class SceneHierarchyWindow final : public EditorWindow
     {
       public:
@@ -19,6 +23,14 @@ namespace Vortex::Editor
         {
         }
         void OnDraw(EditorContext& context) override;
+
+      private:
+        /// Actors whose children are shown (entt::to_integral of each). Ids
+        /// are the same in the edit scene and its runtime copy.
+        UnorderedMap<u32, bool> m_Expanded;
+
+        bool                    IsExpanded(entt::entity actor) const;
+        void                    SetExpanded(entt::entity actor, bool expanded);
     };
 
     /// Components of the selected actor.

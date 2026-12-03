@@ -6,6 +6,7 @@
  */
 #pragma once
 
+import Prism.Containers.Vector;
 import Prism.Utility.Path;
 #include <Vortex/Core/Export.hpp>
 #include <Vortex/Core/Math/Matrix.hpp>
@@ -40,7 +41,32 @@ namespace Vortex
         inline void       SetName(StringView name) { m_Name = name; }
 
         class Actor       AddActor();
+        /// Also removes the actor's children, like deleting a GameObject in
+        /// Unity.
         void              RemoveActor(Actor actor);
+
+        // Hierarchy -------------------------------------------------------
+        // A child's TransformComponent is relative to its parent; use
+        // WorldTransform for where it actually is.
+
+        /// Makes `child` the last child of `parent`, or a root when `parent`
+        /// is null. With `keepWorldTransform` the child stays where it is on
+        /// screen (its local transform is recomputed), as when dragging in
+        /// Unity's hierarchy. False, and nothing changes, when it would make
+        /// a cycle (parenting an actor to itself or to one of its children).
+        bool              SetParent(entt::entity child, entt::entity parent,
+                                    bool keepWorldTransform = true);
+        /// entt::null for a root.
+        entt::entity      Parent(entt::entity actor) const;
+        /// In hierarchy order; empty for an actor without children.
+        const Vector<entt::entity>& Children(entt::entity actor) const;
+        /// Whether `ancestor` is `actor`'s parent, grandparent...
+        bool              IsDescendantOf(entt::entity actor, entt::entity ancestor) const;
+        /// Actors without a parent, in a stable order (creation order, which
+        /// is file order after loading).
+        Vector<entt::entity> RootActors() const;
+        /// The actor's TransformComponent combined with its ancestors'.
+        Mat4              WorldTransform(entt::entity actor) const;
 
         /// Play: creates the physics world and the script instances.
         void              OnRuntimeStart();
@@ -58,8 +84,34 @@ namespace Vortex
         /// Advances every AnimationComponent and computes its pose.
         void              UpdateAnimations(Timestep ts);
 
+        /// A colored quad gameplay draws this frame (Renderer2D.DrawQuads
+        /// from C#). Every view renders them with the sprites.
+        struct SubmittedQuad
+        {
+            Mat4       Transform;
+            Math::Vec4 Color;
+        };
+        /// Adds a quad to this frame's; they're cleared before the next
+        /// runtime update, so gameplay resubmits what it wants each frame.
+        inline void SubmitQuad(const Mat4& transform, const Math::Vec4& color)
+        {
+            m_SubmittedQuads.PushBack({transform, color});
+        }
+        inline const Vector<SubmittedQuad>& SubmittedQuads() const
+        {
+            return m_SubmittedQuads;
+        }
+
         /// The physics world while the scene runs, null otherwise.
         inline PhysicsScene* Physics() const { return m_Physics; }
+
+        /// The actor whose CameraComponent the game renders through: the
+        /// first one marked Primary that has a TransformComponent.
+        /// entt::null when the scene has none.
+        entt::entity      PrimaryCameraActor() const;
+        /// That actor's camera, updated for a viewport of `aspect`
+        /// (width / height); null when the scene has no primary camera.
+        Camera*           PrimaryCamera(f32 aspect);
 
         inline Camera&    MainCamera() { return *m_MainCamera; }
         inline void SetMainCamera(Camera& camera) { m_MainCamera = &camera; }
@@ -79,6 +131,7 @@ namespace Vortex
         entt::registry             m_Registry;
         PhysicsScene*              m_Physics    = nullptr;
         bool                       m_ScriptsRunning = false;
+        Vector<SubmittedQuad>      m_SubmittedQuads;
 
         void                       StartPhysics();
         void                       StopPhysics();

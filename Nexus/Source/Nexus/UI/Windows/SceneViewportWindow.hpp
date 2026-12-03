@@ -22,8 +22,9 @@ namespace Vortex::Editor
         eScale,
     };
 
-    /// The scene as the editor camera sees it: camera control, selection by
-    /// clicking, and the transform gizmo of the selected actor.
+    /// The scene as the editor camera sees it, in every mode: camera control,
+    /// selection by clicking, and the transform gizmo of the selected actor.
+    /// The game's own view is GameViewportWindow.
     class SceneViewportWindow final : public EditorWindow
     {
       public:
@@ -60,8 +61,6 @@ namespace Vortex::Editor
         void                     UpdateProjection(EditorContext& context);
         /// Gizmo mode buttons and view toggles over the image.
         void                     DrawOverlay(EditorContext& context);
-        /// Play mode with a first-person camera: crosshair and controls.
-        void DrawGameHud();
         void                     DrawGizmo(EditorContext& context);
         void                     Pick(EditorContext& context, ImVec2 mouse);
     };

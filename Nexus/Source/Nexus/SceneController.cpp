@@ -55,7 +55,8 @@ namespace Vortex::Editor
                            SphereColliderComponent, CapsuleColliderComponent,
                            MeshColliderComponent, JointComponent,
                            FirstPersonControllerComponent, WeaponComponent,
-                           WeaponPartComponent, BulletDecalComponent>(destination,
+                           WeaponPartComponent, BulletDecalComponent,
+                           RelationshipComponent, SkyComponent>(destination,
                                                                       source.Registry());
             return copy;
         }

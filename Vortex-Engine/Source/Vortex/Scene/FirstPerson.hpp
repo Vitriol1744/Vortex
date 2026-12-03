@@ -12,7 +12,6 @@
 namespace Vortex
 {
     class Scene;
-    class Camera;
 
     /**
      * The built-in first-person character (FirstPersonControllerComponent +
@@ -29,10 +28,6 @@ namespace Vortex
         void VT_SCENE_API    LateUpdate(Scene& scene, f32 deltaTime);
         /// Play stopped: gives the mouse back.
         void VT_SCENE_API    Stop(Scene& scene);
-
-        /// The camera of the scene's first-person character, if it has one;
-        /// what Play mode should render with.
-        Camera* VT_SCENE_API ActiveCamera(Scene& scene, f32* outFieldOfView = nullptr);
 
         /// Whether a click may capture the mouse. The editor allows it only
         /// over its game viewport (default: anywhere in the window).

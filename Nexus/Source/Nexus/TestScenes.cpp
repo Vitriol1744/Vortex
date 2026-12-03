@@ -344,7 +344,10 @@ namespace Vortex::Editor
         Actor camera = scene->AddActor();
         camera.AddComponent<TagComponent>("Player Camera");
         camera.AddComponent<TransformComponent>();
-        camera.AddComponent<CameraComponent>();
+        auto& lens           = camera.AddComponent<CameraComponent>();
+        // Close enough for the gun in hand.
+        lens.PerspectiveNear = 0.03f;
+        lens.PerspectiveFar  = 500.0f;
 
         Actor flash = scene->AddActor();
         flash.AddComponent<TagComponent>("Muzzle Flash");
@@ -381,6 +384,12 @@ namespace Vortex::Editor
         weapon.DecalMaterial = FlatMaterial({0.035f, 0.03f, 0.028f}, 0.95f);
         // The actors hold their own references now.
         s_PreloadedMeshes.Clear();
+        // The sky lights the scene (image-based lighting) and backs it.
+        Actor sky = scene->AddActor();
+        sky.AddComponent<TagComponent>("Sky");
+        sky.AddComponent<TransformComponent>();
+        sky.AddComponent<SkyComponent>();
+
         return scene;
     }
 
@@ -437,6 +446,12 @@ namespace Vortex::Editor
 
         // The actors hold their own references now.
         s_PreloadedMeshes.Clear();
+        // The sky lights the scene (image-based lighting) and backs it.
+        Actor sky = scene->AddActor();
+        sky.AddComponent<TagComponent>("Sky");
+        sky.AddComponent<TransformComponent>();
+        sky.AddComponent<SkyComponent>();
+
         return scene;
     }
 } // namespace Vortex::Editor

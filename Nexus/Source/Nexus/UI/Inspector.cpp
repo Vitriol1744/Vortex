@@ -265,17 +265,20 @@ namespace Vortex::Editor::Inspector
             String ClassName;
             String Path;
         };
-        const Vector<ScriptSource>& ScriptSources()
+        const Vector<ScriptSource>& ScriptSources(const String& sourceRoot)
         {
             static Vector<ScriptSource> sources;
             static u64                  generation = ~0ull;
-            if (generation == ScriptEngine::Generation()) return sources;
-            generation = ScriptEngine::Generation();
+            static String               scannedRoot;
+            if (generation == ScriptEngine::Generation() && scannedRoot == sourceRoot)
+                return sources;
+            generation  = ScriptEngine::Generation();
+            scannedRoot = sourceRoot;
             sources.Clear();
 
             namespace fs = std::filesystem;
             std::error_code error;
-            const fs::path  root = "Sandbox";
+            const fs::path  root = sourceRoot.Raw();
             if (!fs::exists(root, error)) return sources;
             for (fs::recursive_directory_iterator it(root, error), end; it != end;
                  it.increment(error))
@@ -295,9 +298,9 @@ namespace Vortex::Editor::Inspector
             return sources;
         }
         /// The .cs file named after the class (Unity's convention), if any.
-        StringView SourceOf(const ScriptClassInfo& info)
+        StringView SourceOf(const ScriptClassInfo& info, const String& sourceRoot)
         {
-            for (const auto& source : ScriptSources())
+            for (const auto& source : ScriptSources(sourceRoot))
                 if (source.ClassName == info.Name) return source.Path;
             return {};
         }
@@ -669,7 +672,7 @@ namespace Vortex::Editor::Inspector
 
             if (info)
             {
-                StringView source = SourceOf(*info);
+                StringView source = SourceOf(*info, context.Scripts.SourceRoot());
                 Prop("Source", "The C# file named after the class");
                 if (source.Empty()) ImGui::TextDisabled("%s.cs not found", info->Name.Raw());
                 else

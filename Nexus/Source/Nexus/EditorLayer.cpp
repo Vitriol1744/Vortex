@@ -26,6 +26,7 @@
 #include <cstdlib> // TEMP-AUTOTEST
 #include <imgui_internal.h> // TEMP-AUTOTEST
 
+import Vortex.Audio;
 import Vortex.Renderer.Material;
 
 namespace Vortex::Editor
@@ -72,8 +73,15 @@ namespace Vortex::Editor
                                            "assets/textures/Stormtrooper_D.png", true);
             trooper.GetComponent<TransformComponent>().Translation = {2.0f, 0.0f, 0.0f};
             trooper.GetComponent<MeshComponent>().Material->Surface.Roughness = 0.35f;
+            Actor sky = scene->AddActor();
+            sky.AddComponent<TagComponent>("Sky");
+            sky.AddComponent<TransformComponent>();
+            sky.AddComponent<SkyComponent>();
             return scene;
         }
+
+
+        ::Ref<AudioClip> s_AudioClip = nullptr;
     } // namespace
 
     void EditorLayer::OnAttach()
@@ -154,6 +162,10 @@ namespace Vortex::Editor
 
     void EditorLayer::OnUpdate(Timestep deltaTime)
     {
+        static bool playing = false;
+        if (!playing) AudioEngine::Play(s_AudioClip);
+        playing = true;
+
         m_Context->Update(deltaTime);
         // TEMP-AUTOTEST-BEGIN
         static bool autotest = std::getenv("VT_AUTOTEST") != nullptr;

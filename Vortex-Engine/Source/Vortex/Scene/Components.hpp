@@ -166,11 +166,79 @@ namespace Vortex
             return true;
         }
     };
+    /// A view into the scene. It looks from its actor's TransformComponent
+    /// (down -Z, +Y up); the Primary one is what the game renders through
+    /// (Scene::PrimaryCamera).
     struct CameraComponent
     {
-        class Camera Camera;
-        bool         Primary          = true;
-        bool         FixedAspectRatio = false;
+        ProjectionType Projection = ProjectionType::ePerspective;
+        /// Vertical, in degrees.
+        f32            FieldOfView       = 60.0f;
+        f32            PerspectiveNear   = 0.1f;
+        f32            PerspectiveFar    = 1000.0f;
+        /// World units from the bottom to the top of the view.
+        f32            OrthographicSize  = 10.0f;
+        f32            OrthographicNear  = -100.0f;
+        f32            OrthographicFar   = 100.0f;
+        bool           Primary           = true;
+        /// Keep AspectRatio instead of following the viewport's shape.
+        bool           FixedAspectRatio  = false;
+        f32            AspectRatio       = 16.0f / 9.0f;
+
+        /// Derived by UpdateCamera; not serialized.
+        class Camera   Camera;
+
+        /// Rebuilds Camera's projection (for a viewport of `aspect`) and its
+        /// view (from `transform`; scale is ignored).
+        void           UpdateCamera(const TransformComponent& transform, f32 aspect)
+        {
+            if (FixedAspectRatio) aspect = AspectRatio;
+            if (aspect <= 0.0f) aspect = 1.0f;
+            if (Projection == ProjectionType::eOrthographic)
+            {
+                f32 halfHeight = OrthographicSize * 0.5f;
+                f32 halfWidth  = halfHeight * aspect;
+                Camera.SetOrthographic(-halfWidth, halfWidth, -halfHeight, halfHeight,
+                                       OrthographicNear, OrthographicFar);
+            }
+            else
+                Camera.SetPerspective(glm::radians(FieldOfView), aspect,
+                                      PerspectiveNear, PerspectiveFar);
+            Camera.SetPosition(transform.Translation);
+            Camera.SetRotation(glm::conjugate(transform.Rotation));
+        }
+
+        void           Serialize(ArchiveWriter& archive) const
+        {
+            archive.Write("projection", static_cast<u32>(Projection));
+            archive.Write("fieldOfView", FieldOfView);
+            archive.Write("perspectiveNear", PerspectiveNear);
+            archive.Write("perspectiveFar", PerspectiveFar);
+            archive.Write("orthographicSize", OrthographicSize);
+            archive.Write("orthographicNear", OrthographicNear);
+            archive.Write("orthographicFar", OrthographicFar);
+            archive.Write("primary", Primary);
+            archive.Write("fixedAspectRatio", FixedAspectRatio);
+            archive.Write("aspectRatio", AspectRatio);
+        }
+        bool Deserialize(ArchiveReader& reader)
+        {
+            u32 projection = static_cast<u32>(ProjectionType::ePerspective);
+            reader.Read("projection", projection);
+            Projection = projection == static_cast<u32>(ProjectionType::eOrthographic)
+                           ? ProjectionType::eOrthographic
+                           : ProjectionType::ePerspective;
+            reader.Read("fieldOfView", FieldOfView);
+            reader.Read("perspectiveNear", PerspectiveNear);
+            reader.Read("perspectiveFar", PerspectiveFar);
+            reader.Read("orthographicSize", OrthographicSize);
+            reader.Read("orthographicNear", OrthographicNear);
+            reader.Read("orthographicFar", OrthographicFar);
+            reader.Read("primary", Primary);
+            reader.Read("fixedAspectRatio", FixedAspectRatio);
+            reader.Read("aspectRatio", AspectRatio);
+            return true;
+        }
     };
     struct SpriteComponent
     {
@@ -185,6 +253,37 @@ namespace Vortex
             return DeserializeValue(archive, "color", Color);
         }
     };
+    /// Where an actor sits in the scene tree. An actor without one is a
+    /// root with no children. Edit it through Scene::SetParent, which keeps
+    /// both sides in sync; it's saved as the actor's "parent" (Scene.cpp).
+    struct RelationshipComponent
+    {
+        entt::entity         Parent = entt::null;
+        /// In hierarchy order.
+        Vector<entt::entity> Children;
+    };
+
+    /// The scene's sky: an HDR environment drawn behind everything and
+    /// lighting the scene (image-based lighting). The first one in the scene
+    /// counts. Without one the background is a flat color and the ambient
+    /// light flat too.
+    struct SkyComponent
+    {
+        /// An equirectangular .hdr, relative to the working directory like
+        /// mesh paths.
+        Path EnvironmentPath = "assets/env/birchwood_4k.hdr";
+
+        void Serialize(ArchiveWriter& archive) const
+        {
+            archive.Write("environmentPath", PathView(EnvironmentPath));
+        }
+        bool Deserialize(ArchiveReader& reader)
+        {
+            reader.Read("environmentPath", EnvironmentPath);
+            return true;
+        }
+    };
+
     struct MeshComponent
     {
         Ref<class Mesh>         Mesh     = nullptr;
@@ -745,6 +844,12 @@ namespace Vortex
             }
             return true;
         }
+    };
+
+    struct AudioListenerComponent 
+    {
+        inline static bool  Paused = false;
+        inline static float Volume = 1.0f;
     };
 
     inline bool DeserializeValue(ArchiveReader& reader, StringView key,

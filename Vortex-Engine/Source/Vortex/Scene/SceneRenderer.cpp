@@ -33,11 +33,11 @@ namespace Vortex::SceneRenderer
         constexpr StringView kSkinnedShader = "PBR.Skinned";
         constexpr StringView kSkyboxShader  = "Skybox";
         constexpr StringView kGridShader    = "Grid";
-        constexpr StringView kDefaultEnvironment = "assets/env/birchwood_4k.hdr";
 
         /// An HDR decoding on a worker; Update() bakes it once Done.
         struct PendingEnvironment
         {
+            Path             Source;
             std::thread      Worker;
             Atomic<bool>     Done{false};
             bool             Decoded = false;
@@ -134,6 +134,9 @@ namespace Vortex::SceneRenderer
             /// Each material drawn this frame, resolved once.
             Vector<Vector<Material::BoundSet>> Materials;
             Renderer2D::Batch  Sprites;
+            /// The scene has a sky and its environment is ready: draw it.
+            /// Otherwise the target is cleared to the background color.
+            bool               DrawSky = false;
         };
 
         /// Fixed-function state of each kind of draw. The shader is filled
@@ -143,7 +146,13 @@ namespace Vortex::SceneRenderer
         RHI::GraphicsPipelineDesc s_SkinnedDesc;
         RHI::GraphicsPipelineDesc s_SkyboxDesc;
         RHI::GraphicsPipelineDesc s_GridDesc;
+        /// The sky's environment, once loaded, and the file it came from.
         ::Ref<Environment>   s_Environment;
+        Path                 s_EnvironmentPath;
+        /// The last file that failed to load, so it isn't retried every frame.
+        Path                 s_FailedEnvironmentPath;
+        /// Lights scenes without a sky (and ones whose sky is still loading).
+        ::Ref<Environment>   s_FlatEnvironment;
         Vector<FramePool>    s_Frames;
         Settings             s_Settings;
 
@@ -343,10 +352,9 @@ namespace Vortex::SceneRenderer
         // Baked now: GPU bakes run at load time or between frames
         // (Update()), never inside a frame.
         Environment::BRDFLut();
-        // Decoding the default HDR takes seconds; views light with a flat
-        // environment until Update() swaps the baked one in.
-        s_Environment = Environment::Uniform(0.3f, 0.3f, 0.35f);
-        LoadEnvironmentAsync(kDefaultEnvironment);
+        // No sky until a scene asks for one (SkyComponent): decoding an HDR
+        // takes seconds, and 2D or indoor scenes don't want it.
+        s_FlatEnvironment = Environment::Uniform(0.3f, 0.3f, 0.35f);
 
         return Renderer2D::Initialize(Renderer::kSceneColorFormat,
                                       Renderer::kSceneDepthFormat);
@@ -358,7 +366,9 @@ namespace Vortex::SceneRenderer
         s_PendingEnvironment.Reset();
         Renderer2D::Shutdown();
         s_Frames.Clear();
-        s_Environment = nullptr;
+        s_Environment     = nullptr;
+        s_FlatEnvironment = nullptr;
+        s_EnvironmentPath = Path();
         Environment::ReleaseShared();
         s_StaticDesc  = {};
         s_SkinnedDesc = {};
@@ -370,7 +380,10 @@ namespace Vortex::SceneRenderer
 
     void SetEnvironment(::Ref<Environment> environment)
     {
-        if (environment) s_Environment = environment;
+        if (!environment) return;
+        s_Environment     = environment;
+        // Not from a file: a sky asking for one loads it again.
+        s_EnvironmentPath = Path();
     }
     ::Ref<Environment> GetEnvironment() { return s_Environment; }
 
@@ -378,7 +391,8 @@ namespace Vortex::SceneRenderer
     {
         auto environment = Environment::Load(hdrPath);
         if (!environment) return false;
-        s_Environment = environment;
+        s_Environment     = environment;
+        s_EnvironmentPath = Path(hdrPath);
         return true;
     }
 
@@ -389,6 +403,7 @@ namespace Vortex::SceneRenderer
         s_PendingEnvironment = CreateScope<PendingEnvironment>();
 
         auto* pending  = s_PendingEnvironment.Raw();
+        pending->Source = Path(hdrPath);
         Path   path(hdrPath);
         pending->Worker = std::thread(
             [pending, path = Move(path)]
@@ -406,9 +421,15 @@ namespace Vortex::SceneRenderer
             return;
         JoinPendingEnvironment();
         auto pending = Move(s_PendingEnvironment);
-        if (!pending->Decoded) return;
-        if (auto environment = Environment::Bake(pending->Image))
-            s_Environment = environment;
+        auto environment = pending->Decoded ? Environment::Bake(pending->Image) : nullptr;
+        if (!environment)
+        {
+            VtCoreErrorTag("Renderer", "Can't load the sky '{}'", pending->Source);
+            s_FailedEnvironmentPath = pending->Source;
+            return;
+        }
+        s_Environment     = environment;
+        s_EnvironmentPath = pending->Source;
     }
 
     ::Ref<RHI::Shader> Shader()
@@ -418,6 +439,14 @@ namespace Vortex::SceneRenderer
 
     namespace
     {
+        /// Starts loading `path` unless it's loaded, loading or failed.
+        void RequestEnvironment(const Path& path)
+        {
+            if (path == s_EnvironmentPath || path == s_FailedEnvironmentPath) return;
+            if (s_PendingEnvironment && s_PendingEnvironment->Source == path) return;
+            LoadEnvironmentAsync(path);
+        }
+
         ViewSnapshot Capture(Scene& scene, Camera& camera, const ViewOptions& options)
         {
             VtProfileFunction();
@@ -432,7 +461,16 @@ namespace Vortex::SceneRenderer
             data.Environment
                 = Math::Vec4(s_Settings.Exposure, s_Settings.EnvironmentIntensity,
                              s_Settings.SkyboxBlur, 0.0f);
-            snapshot.Environment = s_Environment;
+            // The first sky in the scene, if any.
+            const SkyComponent* sky = nullptr;
+            for (auto entity : scene.Registry().view<SkyComponent>())
+            {
+                sky = &scene.Registry().get<SkyComponent>(entity);
+                break;
+            }
+            if (sky && !sky->EnvironmentPath.Empty()) RequestEnvironment(sky->EnvironmentPath);
+            snapshot.DrawSky = sky && s_Environment && s_EnvironmentPath == sky->EnvironmentPath;
+            snapshot.Environment = snapshot.DrawSky ? s_Environment : s_FlatEnvironment;
 
             auto& library          = Renderer::ShaderLibrary();
             snapshot.LitShader     = library.Get(kStaticShader);
@@ -486,8 +524,7 @@ namespace Vortex::SceneRenderer
                 auto& component = meshes.get<MeshComponent>(entity);
                 if (!component.Mesh || !component.Material) continue;
 
-                const auto* transform = registry.try_get<TransformComponent>(entity);
-                Mat4        model     = transform ? Mat4(*transform) : Mat4(1.0f);
+                Mat4 model = scene.WorldTransform(entity);
 
                 bool skinned   = false;
                 const auto* animation = registry.try_get<AnimationComponent>(entity);
@@ -536,10 +573,11 @@ namespace Vortex::SceneRenderer
                 entt::get<SpriteComponent>);
             for (auto entity : sprites)
             {
-                const auto& [transform, sprite]
-                    = sprites.get<TransformComponent, SpriteComponent>(entity);
-                Renderer2D::DrawQuad(transform, sprite.Color);
+                Renderer2D::DrawQuad(scene.WorldTransform(entity),
+                                     sprites.get<SpriteComponent>(entity).Color);
             }
+            for (const auto& quad : scene.SubmittedQuads())
+                Renderer2D::DrawQuad(quad.Transform, quad.Color);
             snapshot.Sprites = Renderer2D::End();
             return snapshot;
         }
@@ -628,9 +666,12 @@ namespace Vortex::SceneRenderer
                 first += count;
             }
 
-            cmd.BindPipeline(*PipelineFor(s_SkyboxDesc, snapshot.SkyboxShader));
-            cmd.BindGroup(0, *view.Skybox);
-            cmd.Draw(3);
+            if (snapshot.DrawSky)
+            {
+                cmd.BindPipeline(*PipelineFor(s_SkyboxDesc, snapshot.SkyboxShader));
+                cmd.BindGroup(0, *view.Skybox);
+                cmd.Draw(3);
+            }
 
             if (snapshot.GridShader && view.Grid)
             {
@@ -655,15 +696,22 @@ namespace Vortex::SceneRenderer
         auto color = graph.Import(target.Color(), RHI::ResourceState::eShaderRead);
         auto depth = graph.Import(target.Depth(), RHI::ResourceState::eDepthStencilWrite);
 
+        ViewSnapshot snapshot = Capture(scene, camera, options);
+        bool         drawSky  = snapshot.DrawSky;
         graph.AddPass<PassData>(
             "Scene",
             [&](RGBuilder& builder, PassData& data)
             {
-                // The skybox covers every pixel nothing else did.
-                data.Color = builder.WriteColor(color, RHI::LoadOp::eDontCare);
+                // The skybox covers every pixel nothing else did; without
+                // one, the background color does.
+                const auto& background = s_Settings.BackgroundColor;
+                data.Color = drawSky ? builder.WriteColor(color, RHI::LoadOp::eDontCare)
+                                     : builder.WriteColor(color, RHI::LoadOp::eClear,
+                                                          {background.r, background.g,
+                                                           background.b, 1.0f});
                 data.Depth = builder.WriteDepth(depth, RHI::LoadOp::eClear);
             },
-            [snapshot = Capture(scene, camera, options)](const PassData&, RGContext& context)
+            [snapshot = Move(snapshot)](const PassData&, RGContext& context)
             { Record(context.Cmd(), snapshot); });
     }
 } // namespace Vortex::SceneRenderer
