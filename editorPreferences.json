@@ -1,10 +1,15 @@
 {
-  "StartupProject": "New Project",
+  "StartupProject": "Snake Game",
   "RecentProjects": [
+    {
+      "Name": "Snake Game",
+      "Path": "/home/v1tr10l7/VortexProjects/Snake Game/snake-game.vproj",
+      "LastOpened": 1796132774
+    },
     {
       "Name": "New Project",
       "Path": "/home/v1tr10l7/VortexProjects/New Project/new-project.vproj",
-      "LastOpened": 1795877269
+      "LastOpened": 1795991558
     },
     {
       "Name": "FPS",
@@ -45,11 +50,6 @@
       "Name": "T physics",
       "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/5002caad-14fe-4737-8b33-2d2d675df925/scratchpad/tpl/physics/t-physics.vproj",
       "LastOpened": 1795290003
-    },
-    {
-      "Name": "T starter-3d",
-      "Path": "/tmp/claude-1000/-home-v1tr10l7-dev-vortex-v2/5002caad-14fe-4737-8b33-2d2d675df925/scratchpad/tpl/starter-3d/t-starter-3d.vproj",
-      "LastOpened": 1795289861
     }
   ],
   "Editor": {
@@ -64,6 +64,11 @@
     "RendererAPI": "Vulkan",
     "PreferredGpu": "",
     "VSync": true
+  },
+  "Audio": {
+    "PreferredOutput": "",
+    "PreferredInput": "",
+    "BufferFrames": 480
   },
   "Viewport": {
     "FieldOfView": 75.0,
