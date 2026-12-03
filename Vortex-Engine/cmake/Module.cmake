@@ -17,6 +17,10 @@ function(vt_add_module TARGET_NAME)
     else()
         set(TARGET_TYPE STATIC)
     endif()    
+    # The web build links everything into one .wasm.
+    if(EMSCRIPTEN)
+        set(TARGET_TYPE STATIC)
+    endif()
 
     # Append shared library definitions automatically when building a SHARED library
     if(TARGET_TYPE STREQUAL "SHARED")

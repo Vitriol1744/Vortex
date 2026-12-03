@@ -31,6 +31,12 @@ set(ASSIMP_BUILD_MINIZIP ON CACHE BOOL "Build Assimp with internal minizip" FORC
 set(ASSIMP_INSTALL OFF CACHE BOOL "Disable Assimp installation rules" FORCE)
 set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+# assimp looks for a system zlib everywhere but Windows. Emscripten's sysroot
+# has none (only the -sUSE_ZLIB port, built at link time), so on the web
+# assimp builds its bundled contrib/zlib instead.
+if(EMSCRIPTEN)
+  set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
+endif()
 
 # The Tracy client is always linked; VT_ENABLE_PROFILING (top-level
 # CMakeLists) decides whether its macros do anything.
@@ -45,7 +51,9 @@ add_subdirectory(vendor/glm)
 add_subdirectory(vendor/imgui)
 add_subdirectory(vendor/ImGuizmo)
 add_subdirectory(vendor/json)
-if (NOT ANDROID)
+# GLFW has no web platform of its own (and the engine doesn't use it), and
+# nativefiledialog needs GTK or the desktop portal.
+if (NOT ANDROID AND NOT EMSCRIPTEN)
   add_subdirectory(vendor/glfw)
   add_subdirectory(vendor/nativefiledialog-extended)
 endif ()
@@ -59,11 +67,16 @@ set(PRISM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # Shared, so Vortex-Core, the other engine libraries and the executables all
 # use one copy of Prism (its globals, type info, log sinks) instead of each
 # linking its own.
-if(NOT ANDROID)
+# The web build is one statically linked .wasm, so the duplicate-globals
+# problem doesn't arise there (and Emscripten's dynamic linking is a
+# MAIN_MODULE/SIDE_MODULE setup Vortex doesn't use).
+if(NOT ANDROID AND NOT EMSCRIPTEN)
     set(PRISM_SHARED ON CACHE BOOL "" FORCE)
+elseif(EMSCRIPTEN)
+    set(PRISM_SHARED OFF CACHE BOOL "" FORCE)
 endif()
 add_subdirectory(vendor/Prism)
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT EMSCRIPTEN)
     # Next to the engine's own shared libraries.
     set_target_properties(prism PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
@@ -86,7 +99,12 @@ option(VT_OPTIMIZE_THIRD_PARTY
 # --- NVIDIA PhysX (CPU only, static) ---
 # Consumed through its FetchContent-style entry point, which builds the SDK as
 # a subproject (EXCLUDE_FROM_ALL) and gathers the libraries in `physx_lib`.
+# On the web PhysX goes through its Linux CMake path (it has no Emscripten
+# platform); -msimd128 lets its SSE2 intrinsics map onto wasm SIMD.
 if (NOT ANDROID)
+  if (EMSCRIPTEN)
+    set(TARGET_BUILD_PLATFORM "linux" CACHE INTERNAL "Target build platform")
+  endif ()
   set(PX_GENERATE_GPU_PROJECTS OFF CACHE BOOL "" FORCE)
   set(PX_GENERATE_GPU_PROJECTS_ONLY OFF CACHE BOOL "" FORCE)
   set(PX_GENERATE_STATIC_LIBRARIES ON CACHE BOOL "" FORCE)
@@ -101,6 +119,9 @@ if (NOT ANDROID)
           PhysXTask FastXml)
     if (TARGET ${_px_lib})
       target_compile_options(${_px_lib} PRIVATE -w -Wno-error)
+      if (EMSCRIPTEN)
+        target_compile_options(${_px_lib} PRIVATE -msimd128 -msse2)
+      endif()
       if (VT_OPTIMIZE_THIRD_PARTY)
         # Unoptimised PhysX is ~10x slower; nobody steps through its solver.
         # Comes after the -O0 of the Debug config, so it wins.
@@ -120,11 +141,28 @@ if (VT_OPTIMIZE_THIRD_PARTY)
 endif()
 
 # --- Find External System Packages ---
-find_package(Vulkan REQUIRED)
-if (ANDROID)
+if (EMSCRIPTEN)
+  # Browsers have no Vulkan, and Emscripten's sysroot has neither the headers
+  # nor a loader. Expose the vendored headers under the usual target names so
+  # the Vulkan backend still compiles; it can't run (see the web notes), and a
+  # WebGPU backend has to replace it. fmt comes from the submodule since the
+  # system one isn't built for wasm.
+  add_library(Vulkan::Headers INTERFACE IMPORTED GLOBAL)
+  set_target_properties(Vulkan::Headers PROPERTIES
+      INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/vendor/vulkan")
+  add_library(Vulkan::Vulkan INTERFACE IMPORTED GLOBAL)
+  set_target_properties(Vulkan::Vulkan PROPERTIES
+      INTERFACE_LINK_LIBRARIES Vulkan::Headers)
+
+  add_subdirectory(vendor/VulkanMemoryAllocator)
+  target_link_libraries(VulkanMemoryAllocator PUBLIC Vulkan::Headers)
+  add_subdirectory(vendor/fmt)
+elseif (ANDROID)
+  find_package(Vulkan REQUIRED)
   # find_package(AndroidNDK REQUIRED)
   # add_subdirectory(vendor/VulkanMemoryAllocator)
 else ()
+  find_package(Vulkan REQUIRED)
   add_subdirectory(vendor/VulkanMemoryAllocator)
 
   find_package(fmt REQUIRED)

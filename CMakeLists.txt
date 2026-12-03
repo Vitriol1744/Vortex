@@ -14,8 +14,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Executables go to the source tree's bin/, which Nexus and Horizon run from
 # (assets/ is next to it). Debug keeps bin/; other configurations get
 # bin/<Config>/ so a release build doesn't overwrite the debug one.
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY
-    "${CMAKE_CURRENT_SOURCE_DIR}/bin$<$<NOT:$<CONFIG:Debug>>:/$<CONFIG>>")
+# The web build goes to bin/Web/ (bin/Web/<Config>/) instead.
+if(EMSCRIPTEN)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY
+      "${CMAKE_CURRENT_SOURCE_DIR}/bin/Web$<$<NOT:$<CONFIG:Debug>>:/$<CONFIG>>")
+else()
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY
+      "${CMAKE_CURRENT_SOURCE_DIR}/bin$<$<NOT:$<CONFIG:Debug>>:/$<CONFIG>>")
+endif()
 
 # Enable Hot Reload for MSVC compilers if supported.
 if(POLICY CMP0141)
@@ -35,9 +41,16 @@ endif()
 # Options
 # ------------------------------------------------------------------------------
 # Debug and RelWithDebInfo builds are sanitized unless this is turned off.
-option(VT_ENABLE_ASAN "Build Debug/RelWithDebInfo with AddressSanitizer" ON)
-# Tracy profiling; off by default for Release and MinSizeRel.
-if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+# Not on the web by default: ASan under wasm needs several GB of memory.
+if(EMSCRIPTEN)
+    set(VT_ASAN_DEFAULT OFF)
+else()
+    set(VT_ASAN_DEFAULT ON)
+endif()
+option(VT_ENABLE_ASAN "Build Debug/RelWithDebInfo with AddressSanitizer" ${VT_ASAN_DEFAULT})
+# Tracy profiling; off by default for Release and MinSizeRel, and on the web
+# (the Tracy client needs a TCP listen socket, which browsers don't have).
+if(EMSCRIPTEN OR CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
     set(VT_PROFILING_DEFAULT OFF)
 else()
     set(VT_PROFILING_DEFAULT ON)
@@ -47,7 +60,10 @@ option(VT_ENABLE_PROFILING "Build with the Tracy profiler client" ${VT_PROFILING
 # ------------------------------------------------------------------------------
 # Global Platform Detection
 # ------------------------------------------------------------------------------
-if(WIN32)
+# Emscripten first: its toolchain also sets UNIX.
+if(EMSCRIPTEN)
+    set(VT_PLATFORM_DEFINE VT_PLATFORM_WEB)
+elseif(WIN32)
     set(VT_PLATFORM_DEFINE VT_PLATFORM_WINDOWS)
 elseif(ANDROID)
     set(VT_PLATFORM_DEFINE VT_PLATFORM_ANDROID)
@@ -74,9 +90,51 @@ target_compile_definitions(Vortex-Config INTERFACE
     GLM_ENABLE_EXPERIMENTAL
 )
 
+# ------------------------------------------------------------------------------
+# Web (Emscripten)
+# ------------------------------------------------------------------------------
+# Configure with emcmake (./build.sh web). Everything is linked statically into
+# one .wasm; there is no Vulkan, X11/Wayland, PhysX GPU, or .NET runtime there.
+if(EMSCRIPTEN)
+  message(STATUS "Platform: Web (Emscripten ${EMSCRIPTEN_VERSION})")
+  # Every object, the vendored libraries included, must be built with -pthread
+  # (shared memory) and the same exception model, or wasm-ld refuses to link.
+  # Prism already exports -fexceptions, so JS-based exceptions it is.
+  add_compile_options(-pthread -fexceptions)
+  add_link_options(-pthread -fexceptions)
+  set(CMAKE_EXECUTABLE_SUFFIX ".html")
+
+  option(VT_WEB_WEBGPU "Link Emscripten's WebGPU port (emdawnwebgpu)" OFF)
+  set(VT_WEB_INITIAL_MEMORY "512MB" CACHE STRING "Initial wasm heap")
+  set(VT_WEB_STACK_SIZE "8MB" CACHE STRING "Main thread stack (Emscripten's default is 64KB)")
+  set(VT_WEB_THREAD_POOL "8" CACHE STRING "Web Workers started up front for std::thread")
+
+  # Link settings for every executable linking the engine (Vortex-Config
+  # reaches them through every Vortex module).
+  target_link_options(Vortex-Config INTERFACE
+      -sALLOW_MEMORY_GROWTH=1
+      -sMAXIMUM_MEMORY=4GB
+      -sINITIAL_MEMORY=${VT_WEB_INITIAL_MEMORY}
+      -sSTACK_SIZE=${VT_WEB_STACK_SIZE}
+      -sPTHREAD_POOL_SIZE=${VT_WEB_THREAD_POOL}
+      -sFORCE_FILESYSTEM=1
+      -sEXIT_RUNTIME=0
+      $<$<CONFIG:Debug>:-sASSERTIONS=2>
+      $<$<CONFIG:Debug,RelWithDebInfo>:-gsource-map>
+      $<$<BOOL:${VT_WEB_WEBGPU}>:--use-port=emdawnwebgpu>
+  )
+  if(VT_WEB_WEBGPU)
+    target_compile_options(Vortex-Config INTERFACE --use-port=emdawnwebgpu)
+  endif()
+endif()
+
 add_subdirectory(Vortex-Engine)
 if (NOT ANDROID)
   add_subdirectory(Nexus)
-  add_subdirectory(Horizon)
+  # The launcher downloads and installs native releases (libcurl, processes,
+  # the engines directory); it has no meaning inside a browser.
+  if (NOT EMSCRIPTEN)
+    add_subdirectory(Horizon)
+  endif ()
   # add_subdirectory(Sandbox)
 endif ()

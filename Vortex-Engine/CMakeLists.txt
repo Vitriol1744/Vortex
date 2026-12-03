@@ -15,6 +15,9 @@ include(cmake/Module.cmake)
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
 option(VORTEX_BUILD_SHARED_LIBS "Build using shared libraries" OFF)
+if(EMSCRIPTEN)
+  set(VT_BUILD_WAYLAND OFF CACHE BOOL "Build vortex with wayland support" FORCE)
+endif()
 option(VT_BUILD_WAYLAND "Build vortex with wayland support" ON)
 
 # ------------------------------------------------------------------------------
@@ -38,6 +41,8 @@ set (WAYLAND_GENERATED_FILES "" CACHE INTERNAL "List of generated wayland files"
 if(ANDROID)
   list (APPEND PUBLIC_DEFINES VT_PLATFORM_ANDROID)
   message(STATUS "Platform: Android build enabled")
+elseif (EMSCRIPTEN)
+  message(STATUS "Platform: Web build enabled")
 elseif (VT_BUILD_WAYLAND)
   message(STATUS "Platform: Wayland build enabled")
 endif()
@@ -57,7 +62,7 @@ if (ANDROID)
   set (SOURCES ${SOURCES} 
     ${VENDOR_DIR}/android_native_app_glue/android_native_app_glue.c
   )
-else ()
+elseif (NOT EMSCRIPTEN)
   find_package (PkgConfig REQUIRED)
 endif ()
 
@@ -159,7 +164,8 @@ target_compile_options(${PROJECT_NAME} PRIVATE
         -Wno-variadic-macros>
 )
 
-if(NOT ANDROID AND (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "GCC"))
+# Emscripten only ships libc++.
+if(NOT ANDROID AND NOT EMSCRIPTEN AND (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "GCC"))
   target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:CXX>:-stdlib=libstdc++>)
 endif()
 

@@ -49,3 +49,22 @@ target_include_directories(${PROJECT_NAME} PRIVATE Source)
 # Vortex-Engine brings every engine module (and Prism, through Vortex-Core).
 target_link_libraries(${PROJECT_NAME} PRIVATE Vortex-Engine)
 target_compile_options(${PROJECT_NAME} PRIVATE -Wno-nontrivial-memcall)
+
+# ------------------------------------------------------------------------------
+# Web: Nexus.html/.js/.wasm plus Nexus.data, the files Nexus reads relative to
+# its working directory, packed into Emscripten's in-memory filesystem at /
+# (the cwd there). Nothing written at runtime survives a reload unless it's
+# moved onto IDBFS.
+# ------------------------------------------------------------------------------
+if(EMSCRIPTEN)
+  set(NEXUS_WEB_FILES assets DotNet editorPreferences.json imgui.ini)
+  foreach(_file IN LISTS NEXUS_WEB_FILES)
+    if(EXISTS "${CMAKE_SOURCE_DIR}/${_file}")
+      target_link_options(${PROJECT_NAME} PRIVATE
+          "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/${_file}@/${_file}")
+      set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
+          "${CMAKE_SOURCE_DIR}/${_file}")
+    endif()
+  endforeach()
+  target_link_options(${PROJECT_NAME} PRIVATE -lidbfs.js)
+endif()

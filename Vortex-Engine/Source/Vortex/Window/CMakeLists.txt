@@ -15,7 +15,10 @@ set (SOURCES
 
 set (LIBS Vortex-Modules Vortex-Core)
 
-if(UNIX)
+if(EMSCRIPTEN)
+  # No web backend yet: it needs a Web/WebWindow.cpp (canvas + HTML5 input
+  # events) added here, and a VT_PLATFORM_WEB branch in Window.cpp/Monitor.cpp.
+elseif(UNIX)
   if (NOT ANDROID)
     set(SOURCES
       ${SOURCES}
@@ -41,7 +44,7 @@ elseif (WIN32)
   set (LIBS ${LIBS} Shcore)
 endif ()
 
-if (NOT ANDROID)
+if (NOT ANDROID AND NOT EMSCRIPTEN)
     set (LIBS ${LIBS} nfd)
 endif ()
  
@@ -52,7 +55,7 @@ vt_add_module (${MODULE_NAME}
     DEFINITIONS_PRIVATE VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1
     PUBLIC_LIBS ${LIBS}
 )
-if(VT_BUILD_WAYLAND AND NOT ANDROID)
+if(VT_BUILD_WAYLAND AND NOT ANDROID AND NOT EMSCRIPTEN)
     set(WAYLAND_GENERATED_FILES "")
 
     macro(generate_wayland_protocol protocol_file)
@@ -93,7 +96,7 @@ if(VT_BUILD_WAYLAND AND NOT ANDROID)
     message(STATUS "Generated Wayland protocol files: ${WAYLAND_GENERATED_FILES}")
 endif()
 
-if(UNIX AND NOT ANDROID AND WAYLAND_GENERATED_FILES)
+if(UNIX AND NOT ANDROID AND NOT EMSCRIPTEN AND WAYLAND_GENERATED_FILES)
   set_source_files_properties(${WAYLAND_GENERATED_FILES} PROPERTIES
     COMPILE_FLAGS "-fvisibility=default"
   )
