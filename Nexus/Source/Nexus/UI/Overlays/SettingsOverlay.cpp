@@ -18,6 +18,7 @@
 import Prism.Containers.Vector;
 import Prism.String.Formatter;
 import Prism.String.StringView;
+import Vortex.Audio;
 import Vortex.Renderer;
 
 namespace Vortex::Editor
@@ -387,6 +388,7 @@ namespace Vortex::Editor
         {
             section("PROJECT");
             item("General", Page::eProjectGeneral);
+            item("Audio",Page::eProjectAudio);
             item("Renderer", Page::eProjectRenderer);
         }
         section("EDITOR");
@@ -446,6 +448,7 @@ namespace Vortex::Editor
         {
             case Page::eProjectGeneral: DrawProjectGeneralPage(context); break;
             case Page::eProjectRenderer: DrawProjectRendererPage(context); break;
+            case Page::eProjectAudio: DrawProjectAudioPage(context); break;
             case Page::eEditorGeneral: DrawEditorGeneralPage(context); break;
             case Page::eAppearance: DrawAppearancePage(context); break;
             case Page::eViewport: DrawViewportPage(context); break;
@@ -524,6 +527,76 @@ namespace Vortex::Editor
         }
     }
 
+    void SettingsOverlay::DrawProjectAudioPage(EditorContext& context)
+    {
+        auto project = EditorProject::Active();
+        if (!project)
+        {
+            m_Page = Page::eEditorGeneral;
+            return;
+        }
+
+        PageTitle("Audio", "How the sound gets played.");
+        auto&       preferences = context.Preferences;
+        auto&       device      = Renderer::Device();
+        const auto& adapters    = device.Adapters();
+        u32         activeIndex = device.ActiveAdapter();
+        const RHI::AdapterInfo* active
+            = activeIndex < adapters.Size() ? &adapters[activeIndex] : nullptr;
+        char buffer[128];
+
+        auto& audioDevice = AudioEngine::Device();
+        const auto& audioOutputs = audioDevice.OutputDevices();
+        BeginCard("##AudioAdapter", "Audio Adapter");
+        if (BeginRows("##AudioAdapterRows"))
+        {
+            Row("Output Device", "The device is picked at startup: a change applies after "
+                       "a restart.");
+            String preview = preferences.PreferredGpu.Empty()
+                               ? String("Automatic (best available)")
+                               : preferences.PreferredGpu;
+            if (ImGui::BeginCombo("##AudioOutput", preview.Raw()))
+            {
+                if (ImGui::Selectable("Automatic (best available)",
+                                      preferences.PreferredGpu.Empty()))
+                    preferences.PreferredGpu = String{};
+                ImGui::Separator();
+                for (usize i = 0; i < audioOutputs.Size(); ++i)
+                {
+                    const auto& output = audioOutputs[i];
+                    ImGui::PushID(static_cast<int>(i));
+                    // ImGui::BeginDisabled(!adapter.Suitable);
+                    std::snprintf(buffer, sizeof(buffer), "%s", output.Name.Raw());
+                    if (ImGui::Selectable(buffer, preferences.PreferredGpu == output.Name))
+                        ;// preferences.PreferredGpu = adapter.Name;
+                    // ImGui::EndDisabled();
+                    // if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    //     ImGui::SetTooltip("Unsupported: %s", adapter.UnsuitableReason.Raw());
+                    if (i == activeIndex)
+                    {
+                        ImGui::SameLine();
+                        ImGui::TextColored(kGood, "in use");
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+
+            EndRows();
+        }
+        EndCard();
+
+        BeginCard("##Audio", "Settings");
+        if (BeginRows("##AudioSettingsRows"))
+        {
+            static float volume = 1.0f;
+
+            Row("Volume");
+            if (ImGui::InputFloat("##Volume", &volume)) project->MarkDirty();
+            EndRows();
+        }
+        EndCard();
+    }
     void SettingsOverlay::DrawProjectRendererPage(EditorContext&)
     {
         auto project = EditorProject::Active();

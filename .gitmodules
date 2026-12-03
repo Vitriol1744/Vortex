@@ -57,9 +57,9 @@
 	path = Vortex-Engine/vendor/PhysX
 	url = https://github.com/NVIDIA-Omniverse/PhysX.git
 	branch = release/110.1
-[submodule "Vortex-Engine/vendor/openal-soft"]
-	path = Vortex-Engine/vendor/openal-soft
-	url = https://github.com/kcat/openal-soft.git
 [submodule "Vortex-Engine/vendor/Prism"]
 	path = Vortex-Engine/vendor/Prism
 	url = https://github.com/CryptixOS/Prism
+[submodule "Vortex-Engine/vendor/miniaudio"]
+	path = Vortex-Engine/vendor/miniaudio
+	url = https://github.com/mackron/miniaudio.git

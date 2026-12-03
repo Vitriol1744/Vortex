@@ -73,6 +73,16 @@ namespace Vortex
             (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
                 = value;
         }
+        void Write(StringView key, i8 value) override
+        {
+            (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
+                = value;
+        }
+        void Write(StringView key, i16 value) override
+        {
+            (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
+                = value;
+        }
         void Write(StringView key, i32 value) override
         {
             (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
@@ -84,6 +94,16 @@ namespace Vortex
                 = value;
         }
 
+        void Write(StringView key, u8 value) override
+        {
+            (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
+                = value;
+        }
+        void Write(StringView key, u16 value) override
+        {
+            (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
+                = value;
+        }
         void Write(StringView key, u32 value) override
         {
             (*m_NodeStack.Back())[std::string_view(key.Raw(), key.Size())]
@@ -282,11 +302,27 @@ namespace Vortex
         {
             return ReadPrimitive(key, outValue);
         }
+        bool Read(StringView key, i8& outValue) override
+        {
+            return ReadPrimitive(key, outValue);
+        }
+        bool Read(StringView key, i16& outValue) override
+        {
+            return ReadPrimitive(key, outValue);
+        }
         bool Read(StringView key, i32& outValue) override
         {
             return ReadPrimitive(key, outValue);
         }
         bool Read(StringView key, i64& outValue) override
+        {
+            return ReadPrimitive(key, outValue);
+        }
+        bool Read(StringView key, u8& outValue) override
+        {
+            return ReadPrimitive(key, outValue);
+        }
+        bool Read(StringView key, u16& outValue) override
         {
             return ReadPrimitive(key, outValue);
         }

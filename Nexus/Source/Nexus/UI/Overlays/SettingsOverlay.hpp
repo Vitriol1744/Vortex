@@ -31,6 +31,7 @@ namespace Vortex::Editor
         enum class Page : u8
         {
             eProjectGeneral,
+            eProjectAudio,
             eProjectRenderer,
             eEditorGeneral,
             eAppearance,
@@ -55,7 +56,7 @@ namespace Vortex::Editor
         bool                   m_WasOpen     = false;
         String                 m_ShortcutFilter;
 
-        Capture                m_Capture        = Capture::eNone;
+        Capture                m_Capture = Capture::eNone;
         String                 m_CaptureCommand;
         i32*                   m_CaptureKey     = nullptr;
         /// Frame a capture ended: the key that ended it may also "click" the
@@ -74,31 +75,32 @@ namespace Vortex::Editor
         bool                   NeedsRestart(const EditorContext& context) const;
 
         Array<f32, kFrameHistory> m_FrameTimes{};
-        usize                  m_FrameOffset = 0;
+        usize                     m_FrameOffset = 0;
 
-        void                   OnOpen(EditorContext& context);
-        void                   OnClose(EditorContext& context);
+        void                      OnOpen(EditorContext& context);
+        void                      OnClose(EditorContext& context);
 
-        void                   DrawHeader(EditorContext& context);
-        void                   DrawSidebar(EditorContext& context);
-        void                   DrawPage(EditorContext& context);
-        void                   DrawFooter(EditorContext& context);
+        void                      DrawHeader(EditorContext& context);
+        void                      DrawSidebar(EditorContext& context);
+        void                      DrawPage(EditorContext& context);
+        void                      DrawFooter(EditorContext& context);
 
-        void                   DrawProjectGeneralPage(EditorContext& context);
-        void                   DrawProjectRendererPage(EditorContext& context);
-        void                   DrawEditorGeneralPage(EditorContext& context);
-        void                   DrawAppearancePage(EditorContext& context);
-        void                   DrawViewportPage(EditorContext& context);
-        void                   DrawGraphicsPage(EditorContext& context);
-        void                   DrawShortcutsPage(EditorContext& context);
-        void                   DrawCameraControlsPage(EditorContext& context);
+        void DrawProjectGeneralPage(EditorContext& context);
+        void DrawProjectAudioPage(EditorContext& context);
+        void DrawProjectRendererPage(EditorContext& context);
+        void DrawEditorGeneralPage(EditorContext& context);
+        void DrawAppearancePage(EditorContext& context);
+        void DrawViewportPage(EditorContext& context);
+        void DrawGraphicsPage(EditorContext& context);
+        void DrawShortcutsPage(EditorContext& context);
+        void DrawCameraControlsPage(EditorContext& context);
 
         /// A button showing `chord`; click to rebind it.
-        bool                   DrawBindingButton(const char* id, i32 chord, bool capturing,
-                                                 f32 width);
-        void                   UpdateCapture(EditorContext& context);
-        void                   EndCapture();
-        void                   SetStatus(String status);
-        void                   RecordFrameTime();
+        bool DrawBindingButton(const char* id, i32 chord, bool capturing,
+                               f32 width);
+        void UpdateCapture(EditorContext& context);
+        void EndCapture();
+        void SetStatus(String status);
+        void RecordFrameTime();
     };
 } // namespace Vortex::Editor

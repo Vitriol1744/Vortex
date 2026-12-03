@@ -108,6 +108,10 @@ endif()
 # ------------------------------------------------------------------------------
 set(PUBLIC_LIBS
     Vortex-Asset
+    Vortex-Audio
+    # Optional audio plugins (VT_ENABLE_FMOD, VT_ENABLE_STEAM_AUDIO).
+    $<TARGET_NAME_IF_EXISTS:Vortex-Audio-FMOD>
+    $<TARGET_NAME_IF_EXISTS:Vortex-Audio-SteamAudio>
     Vortex-Core
     Vortex-EntryPoint
     Vortex-Filesystem

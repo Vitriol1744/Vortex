@@ -53,36 +53,45 @@ namespace Vortex::Editor
 
     struct EditorPreferences
     {
-        static constexpr usize MaxRecentProjects = 10;
+        static constexpr usize       MaxRecentProjects = 10;
         /// Next to the working directory, like imgui.ini.
         static constexpr const char* FileName = "editorPreferences.json";
 
-        Path                   StartupProject;
+        Path                         StartupProject;
         /// Newest first, one entry per project file.
-        Vector<RecentProject>  RecentProjects;
+        Vector<RecentProject>        RecentProjects;
 
         // General ----------------------------------------------------------
-        bool                   OpenLastProject = true;
-        bool                   AutoSave        = false;
-        f32                    AutoSaveMinutes = 5.0f;
+        bool                         OpenLastProject    = true;
+        bool                         AutoSave           = false;
+        f32                          AutoSaveMinutes    = 5.0f;
         /// Rebuild the C# scripts when their sources change.
-        bool                   AutoCompileScripts = true;
+        bool                         AutoCompileScripts = true;
 
         // Appearance -------------------------------------------------------
-        EditorTheme            Theme   = EditorTheme::eVortexDark;
-        f32                    UIScale = 1.0f;
+        EditorTheme                  Theme   = EditorTheme::eVortexDark;
+        f32                          UIScale = 1.0f;
 
         // Viewport and input -------------------------------------------------
-        ViewportSettings       Viewport;
-        EditorCameraControls   Camera;
-        Vector<ShortcutOverride> Shortcuts;
+        ViewportSettings             Viewport;
+        EditorCameraControls         Camera;
+        Vector<ShortcutOverride>     Shortcuts;
 
         // Graphics (read before the renderer starts) -------------------------
         /// RHI::AdapterInfo::Name; empty = pick the best GPU.
-        String                 PreferredGpu{};
+        String                       PreferredGpu{};
         /// Graphics API by name (RHI::APIName); applied at startup.
-        String                 RendererAPI{"Vulkan"};
-        bool                   VSync = false;
+        String                       RendererAPI{"Vulkan"};
+        bool                         VSync = false;
+
+        // Audio (read before the audio device starts) -----------------------
+        /// AudioDeviceInfo::Name; empty = the system default.
+        String                       PreferredAudioOutput{};
+        String                       PreferredAudioInput{};
+        u32                          AudioBufferFrames = 480;
+        f32                          MasterVolume      = 1.0f;
+        bool                         Muted             = false;
+        bool                         MuteWhenUnfocused = true;
 
         void InsertRecentProject(const RecentProject& recent);
 

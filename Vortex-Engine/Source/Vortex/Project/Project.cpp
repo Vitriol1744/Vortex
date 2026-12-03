@@ -30,6 +30,42 @@ namespace Vortex
 
         return true;
     }
+    void AudioSettings::Serialize(ArchiveWriter& archive) const
+    {
+        archive.Write("SampleRate", SampleRate);
+        archive.Write("MaxVoices", MaxVoices);
+
+        archive.Write("Spatializer", Spatializer.View());
+        archive.Write("AttenuationModel", AttenuationModel);
+        archive.Write("MinDistance", MinDistance);
+        archive.Write("MaxDistance", MaxDistance);
+        archive.Write("Rolloff", Rolloff);
+        archive.Write("DopplerFactor", DopplerFactor);
+        archive.Write("SpeedOfSound", SpeedOfSound);
+
+        archive.Write("MusicVolume", MusicVolume);
+        archive.Write("SfxVolume", SfxVolume);
+        archive.Write("VoiceVolume", VoiceVolume);
+    }
+    bool AudioSettings::Deserialize(ArchiveReader& archive)
+    {
+        archive.Read("SampleRate", SampleRate);
+        archive.Read("MaxVoices", MaxVoices);
+
+        archive.Read("Spatializer", Spatializer);
+        archive.Read("AttenuationModel", AttenuationModel);
+        archive.Read("MinDistance", MinDistance);
+        archive.Read("MaxDistance", MaxDistance);
+        archive.Read("Rolloff", Rolloff);
+        archive.Read("DopplerFactor", DopplerFactor);
+        archive.Read("SpeedOfSound", SpeedOfSound);
+
+        archive.Read("MusicVolume", MusicVolume);
+        archive.Read("SfxVolume", SfxVolume);
+        archive.Read("VoiceVolume", VoiceVolume);
+        return true;
+    }
+
     void RendererSettings::Serialize(ArchiveWriter& archive) const
     {
         archive.Write("TargetFrameRate", TargetFrameRate);
@@ -47,6 +83,7 @@ namespace Vortex
     void ProjectConfig::Serialize(ArchiveWriter& archive) const
     {
         SerializeValue(archive, "Metadata", Metadata);
+        SerializeValue(archive, "AudioSettings", AudioSettings);
         SerializeValue(archive, "RendererSettings", RendererSettings);
         archive.Write("StartScenePath", StartScenePath.View());
         archive.Write("AssetDirectory", AssetDirectory.View());

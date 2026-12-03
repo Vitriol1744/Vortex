@@ -132,6 +132,12 @@ namespace Vortex::Editor
         archive.Write("VSync", VSync);
         archive.EndObject();
 
+        archive.BeginObject("Audio");
+        archive.Write("PreferredOutput", PreferredAudioOutput.View());
+        archive.Write("PreferredInput", PreferredAudioInput.View());
+        archive.Write("BufferFrames", AudioBufferFrames);
+        archive.EndObject();
+
         WriteViewport(archive, Viewport);
         WriteCamera(archive, Camera);
 
@@ -184,6 +190,13 @@ namespace Vortex::Editor
             archive.Read("RendererAPI", RendererAPI);
             archive.Read("PreferredGpu", PreferredGpu);
             archive.Read("VSync", VSync);
+            archive.EndObject();
+        }
+        if (archive.BeginObject("Audio"))
+        {
+            archive.Read("PreferredOutput", PreferredAudioOutput);
+            archive.Read("PreferredInput", PreferredAudioInput);
+            archive.Read("BufferFrames", AudioBufferFrames);
             archive.EndObject();
         }
         ReadViewport(archive, Viewport);

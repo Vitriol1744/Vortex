@@ -27,6 +27,7 @@ include(GenerateExportHeader)
 
 set (MODULE_TYPE STATIC)
 add_subdirectory (Vortex/Asset)
+add_subdirectory (Vortex/Audio)
 add_subdirectory (Vortex/Core)
 add_subdirectory (Vortex/EntryPoint)
 add_subdirectory (Vortex/Filesystem)

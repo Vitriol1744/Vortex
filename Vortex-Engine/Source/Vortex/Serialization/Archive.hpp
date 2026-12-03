@@ -43,8 +43,12 @@ namespace Vortex
 
         // Primitive Serialization
         virtual void Write(StringView key, bool value)        = 0;
+        virtual void Write(StringView key, i8 value)         = 0;
+        virtual void Write(StringView key, i16 value)         = 0;
         virtual void Write(StringView key, i32 value)         = 0;
         virtual void Write(StringView key, i64 value)         = 0;
+        virtual void Write(StringView key, u8 value)         = 0;
+        virtual void Write(StringView key, u16 value)         = 0;
         virtual void Write(StringView key, u32 value)         = 0;
         virtual void Write(StringView key, u64 value)         = 0;
         virtual void Write(StringView key, f32 value)         = 0;
@@ -66,8 +70,12 @@ namespace Vortex
 
         // Primitive Deserialization
         virtual bool Read(StringView key, bool& outValue)         = 0;
+        virtual bool Read(StringView key, i8& outValue)          = 0;
+        virtual bool Read(StringView key, i16& outValue)          = 0;
         virtual bool Read(StringView key, i32& outValue)          = 0;
         virtual bool Read(StringView key, i64& outValue)          = 0;
+        virtual bool Read(StringView key, u8& outValue)          = 0;
+        virtual bool Read(StringView key, u16& outValue)          = 0;
         virtual bool Read(StringView key, u32& outValue)          = 0;
         virtual bool Read(StringView key, u64& outValue)          = 0;
         virtual bool Read(StringView key, f32& outValue)          = 0;

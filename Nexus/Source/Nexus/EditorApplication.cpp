@@ -54,6 +54,9 @@ ApplicationLaunch Vortex::CreateApplication(const CommandLineArguments& args)
         spec.PreferredAdapter = preferences.PreferredGpu;
         spec.VSync            = preferences.VSync;
         spec.RendererAPI      = preferences.RendererAPI;
+        spec.PreferredAudioOutput = preferences.PreferredAudioOutput;
+        spec.PreferredAudioInput  = preferences.PreferredAudioInput;
+        spec.AudioBufferFrames    = preferences.AudioBufferFrames;
     }
     return CreateScope<Editor::EditorApplication>(spec);
 }

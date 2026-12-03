@@ -34,9 +34,7 @@ namespace Vortex
 
         inline usize      Count() const { return m_Args.Size(); }
         inline StringView operator[](usize index) const
-        {
-            return m_Args[index].View();
-        }
+        { return m_Args[index].View(); }
 
         /// True when `flag` (e.g. "--verbose") appears.
         bool Has(StringView flag) const
@@ -66,6 +64,7 @@ namespace Vortex
         bool SceneRenderer = true;
         bool Physics       = true;
         bool Scripting     = true;
+        bool Audio         = true;
     };
 
     struct ApplicationSpecification
@@ -82,6 +81,13 @@ namespace Vortex
         /// Graphics API by name ("Vulkan"); empty or unknown uses the
         /// default.
         String                RendererAPI{};
+
+        /// Audio devices by name; empty or not connected uses the system
+        /// default.
+        String                PreferredAudioOutput{};
+        String                PreferredAudioInput{};
+        /// 0 lets the backend choose.
+        u32                   AudioBufferFrames = 480;
     };
 
     class VT_ENGINE_API Application
@@ -113,45 +119,31 @@ namespace Vortex
 
         template <IsEvent T, typename... Args>
         void PublishEvent(Args&&... args)
-        {
-            m_EventBus.PublishEvent<T>(Forward<Args>(args)...);
-        }
+        { m_EventBus.PublishEvent<T>(Forward<Args>(args)...); }
         template <IsEvent T, typename F>
         void SubscribeEvent(F&& cb)
-        {
-            m_EventBus.Subscribe<T>(Forward<F>(cb));
-        }
+        { m_EventBus.Subscribe<T>(Forward<F>(cb)); }
 
         inline void PushOverlay(Ref<Layer> overlay)
-        {
-            return m_LayerStack.PushOverlay(overlay);
-        }
+        { return m_LayerStack.PushOverlay(overlay); }
         inline void PushLayer(Ref<Layer> layer)
-        {
-            return m_LayerStack.PushLayer(layer);
-        }
+        { return m_LayerStack.PushLayer(layer); }
 
         inline Ref<Layer> PopOverlay(Ref<Layer> overlay)
-        {
-            return m_LayerStack.PopOverlay(overlay);
-        }
+        { return m_LayerStack.PopOverlay(overlay); }
         inline Ref<Layer> PopLayer(Ref<Layer> layer)
-        {
-            return m_LayerStack.PopLayer(layer);
-        }
+        { return m_LayerStack.PopLayer(layer); }
 
-        inline StringView                Name() const { return m_Name; }
-        inline const struct Version&     Version() const { return m_Version; }
-        inline class RenderTargetWindow& Window() { return *m_MainWindow; }
-        inline u64                       FPSCounter() { return m_FpsCounter; }
-        inline f64                       DeltaTime() { return m_DeltaTime; }
+        inline StringView                  Name() const { return m_Name; }
+        inline const struct Version&       Version() const { return m_Version; }
+        inline class RenderTargetWindow&   Window() { return *m_MainWindow; }
+        inline u64                         FPSCounter() { return m_FpsCounter; }
+        inline f64                         DeltaTime() { return m_DeltaTime; }
         inline const CommandLineArguments& Arguments() const
-        {
-            return m_Arguments;
-        }
-        ::Ref<AssetManager>              AssetManager();
+        { return m_Arguments; }
+        ::Ref<AssetManager> AssetManager();
 
-        static Application*              Get() { return s_Instance; }
+        static Application* Get() { return s_Instance; }
 
       private:
         bool                            m_Running       = false;

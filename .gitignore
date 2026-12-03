@@ -8,3 +8,7 @@ Vortex-Android/app/.cxx
 
 # Horizon test server: generated manifest and release archives.
 Horizon/Server/www/
+
+# FMOD Engine SDK: proprietary, downloaded by each developer (see
+# Vortex-Engine/Source/Vortex/Audio/Plugins/FMOD/CMakeLists.txt).
+Vortex-Engine/vendor/fmod/

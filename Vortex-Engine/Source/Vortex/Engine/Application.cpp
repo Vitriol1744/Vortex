@@ -19,6 +19,7 @@
 
 #include <cstdio>
 
+import Vortex.Audio;
 import Vortex.Physics;
 import Vortex.Renderer;
 
@@ -184,6 +185,15 @@ namespace Vortex
 
         if (m_Subsystems.Physics && !PhysicsEngine::Initialize())
             VtCoreErrorTag("Application", "Physics is unavailable");
+        if (m_Subsystems.Audio)
+        {
+            AudioDeviceSettings audio{};
+            audio.Stream.OutputDevice    = specification.PreferredAudioOutput;
+            audio.Stream.InputDevice     = specification.PreferredAudioInput;
+            audio.Stream.FramesPerBuffer = specification.AudioBufferFrames;
+            if (!AudioEngine::Initialize(audio))
+                VtCoreErrorTag("Audio", "Audio is unavailable");
+        }
 
 #define BUILD_SCRIPT_ENGINE 1
 #if BUILD_SCRIPT_ENGINE

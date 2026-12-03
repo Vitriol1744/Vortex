@@ -50,6 +50,32 @@ namespace Vortex
         void    Serialize(ArchiveWriter& archive) const;
         bool    Deserialize(ArchiveReader& archive);
     };
+
+    struct VT_PROJECT_API AudioSettings 
+    {
+        // Mixing
+        u32 SampleRate = 48000;
+        u32 MaxVoices = 128;
+
+        // Spatial
+        String Spatializer = "Panning";
+        // 0 = Inverse, 1 = Linear, 2 = Exponential (Audio::AttenuationModel)
+        u8 AttenuationModel = 0;
+        f32 MinDistance = 1.0f;
+        f32 MaxDistance = 100.0f;
+        f32 Rolloff = 1.0f;
+        f32 DopplerFactor = 1.0f;
+        f32 SpeedOfSound = 343.0f;
+
+        // Buses (0..1)
+        f32 MusicVolume = 1.0f;
+        f32 SfxVolume = 1.0f;
+        f32 VoiceVolume = 1.0f;
+
+        void Serialize(ArchiveWriter& archive) const;
+        bool Deserialize(ArchiveReader& archive);
+
+    };
     struct VT_PROJECT_API RendererSettings
     {
         usize       TargetFrameRate     = 60;
@@ -64,6 +90,7 @@ namespace Vortex
     struct VT_PROJECT_API ProjectConfig
     {
         ProjectMetadata  Metadata;
+        AudioSettings AudioSettings;
         RendererSettings RendererSettings;
 
         Path             StartScenePath;

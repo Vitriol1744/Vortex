@@ -69,6 +69,7 @@ ApplicationLaunch Vortex::CreateApplication(const CommandLineArguments& args)
           .SceneRenderer = false,
           .Physics       = false,
           .Scripting     = false,
+          .Audio         = false,
     };
     return CreateScope<Horizon::HorizonApplication>(spec);
 }
