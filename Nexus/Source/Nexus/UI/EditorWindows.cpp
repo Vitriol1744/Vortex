@@ -11,6 +11,8 @@
 #include <Nexus/UI/Windows/SceneViewportWindow.hpp>
 #include <Nexus/UI/Windows/ToolWindows.hpp>
 
+import Nexus.GameViewportWindow;
+
 namespace Vortex::Editor
 {
     void RegisterEditorWindows(EditorContext& context)
@@ -18,6 +20,7 @@ namespace Vortex::Editor
         auto& windows = context.Windows;
         // View
         windows.Add<SceneViewportWindow>(context);
+        windows.Add<GameViewportWindow>(context);
         windows.Add<SceneHierarchyWindow>(context);
         windows.Add<InspectorWindow>(context);
         windows.Add<ContentBrowserWindow>(context);

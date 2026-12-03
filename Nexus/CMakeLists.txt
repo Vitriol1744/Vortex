@@ -33,6 +33,7 @@ set(SOURCES
     Source/Nexus/UI/Overlays/SettingsOverlay.cpp
     Source/Nexus/UI/Windows/ConsoleWindow.cpp
     Source/Nexus/UI/Windows/ContentBrowserWindow.cpp
+    Source/Nexus/UI/Windows/GameViewportWindow.cpp
     Source/Nexus/UI/Windows/SceneHierarchyWindow.cpp
     Source/Nexus/UI/Windows/SceneViewportWindow.cpp
     Source/Nexus/UI/Windows/ToolWindows.cpp
@@ -44,6 +45,7 @@ target_sources(${PROJECT_NAME} PRIVATE FILE_SET CXX_MODULES FILES
     Source/Nexus/TestScenes.ixx
     Source/Nexus/UI/EditorWindow.ixx
     Source/Nexus/UI/Inspector.ixx
+    Source/Nexus/UI/Windows/GameViewportWindow.ixx
 )
 target_include_directories(${PROJECT_NAME} PRIVATE Source)
 # Vortex-Engine brings every engine module (and Prism, through Vortex-Core).
