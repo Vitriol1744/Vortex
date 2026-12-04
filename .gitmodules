@@ -33,7 +33,8 @@
 	url = https://github.com/btzy/nativefiledialog-extended
 [submodule "Vortex-Engine/vendor/Coral"]
 	path = Vortex-Engine/vendor/Coral
-	url = git@github.com:/StudioCherno/Coral
+	url = https://github.com/Vitriol1744/Coral
+	branch = vortex
 [submodule "Vortex-Engine/vendor/directxshadercompiler"]
 	path = Vortex-Engine/vendor/directxshadercompiler
 	url = git@github.com:/microsoft/directxshadercompiler
