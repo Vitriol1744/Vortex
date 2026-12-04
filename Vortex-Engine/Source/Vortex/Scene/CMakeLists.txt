@@ -25,10 +25,13 @@ vt_add_module(${MODULE_NAME}
       Vortex-Renderer
       Vortex-Script
       nlohmann_json::nlohmann_json
-    PUBLIC_INCLUDES
-      ${VENDOR_DIR}/entt/single_include
     DEFINITIONS_PUBLIC
       GLM_FORCE_RADIANS
       GLM_FORCE_DEPTH_ZERO_TO_ONE
       GLM_ENABLE_EXPERIMENTAL
 )
+
+# SYSTEM: entt's own warnings (e.g. the deprecated `operator"" _hs` spelling)
+# mustn't fail our -Werror builds.
+target_include_directories(${MODULE_NAME} SYSTEM PUBLIC
+    ${VENDOR_DIR}/entt/single_include)

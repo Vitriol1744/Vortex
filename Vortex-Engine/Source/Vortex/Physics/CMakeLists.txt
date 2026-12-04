@@ -35,5 +35,7 @@ target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
 # module lookup ("module 'Vortex.Physics' not found" in Scene and Script).
 target_include_directories(${MODULE_NAME} PRIVATE
     $<TARGET_PROPERTY:Vortex-Scene,INTERFACE_INCLUDE_DIRECTORIES>)
+target_include_directories(${MODULE_NAME} SYSTEM PRIVATE
+    $<TARGET_PROPERTY:Vortex-Scene,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
 target_compile_definitions(${MODULE_NAME} PRIVATE
     $<TARGET_PROPERTY:Vortex-Scene,INTERFACE_COMPILE_DEFINITIONS>)
