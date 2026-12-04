@@ -26,6 +26,7 @@ name: Nightly
 on:
   push:
     branches: [master]
+    paths-ignore: ["website/**", ".github/workflows/website.yml"]
   workflow_dispatch: # "Run workflow" button in the Actions tab
 
 # Creating releases and moving the tag.
@@ -91,9 +92,11 @@ jobs:
 
       # build.sh picks clang and ccache and sizes the jobs by RAM. --install
       # runs `cmake --install --component Nexus`: Nexus, the libraries it
-      # loads (RUNPATHs made relative), assets/ and DotNet/ in one directory.
+      # loads (RUNPATHs made relative), assets/, DotNet/ and the default
+      # panel layout in one directory. VT_RELEASE_LOGGING keeps the log and
+      # Vulkan error checks a plain Release build compiles out.
       - name: Build and install Nexus
-        run: ./build.sh release -t Nexus --install --prefix dist/vortex
+        run: ./build.sh release -t Nexus --install --prefix dist/vortex -DVT_RELEASE_LOGGING=ON
 
       # Packs that directory and writes Horizon's manifest. Release assets are
       # flat, so the manifest's URLs become bare file names.

@@ -63,6 +63,10 @@ else()
     set(VT_PROFILING_DEFAULT ON)
 endif()
 option(VT_ENABLE_PROFILING "Build with the Tracy profiler client" ${VT_PROFILING_DEFAULT})
+# Release and MinSizeRel normally define VT_DIST, which compiles out logging
+# and Vulkan error checks (shipped games). Builds handed out for testing, like
+# the nightly editor, keep them: they're defined VT_RELEASE instead.
+option(VT_RELEASE_LOGGING "Keep logging and Vulkan error checks in Release/MinSizeRel" OFF)
 
 # ------------------------------------------------------------------------------
 # Global Platform Detection
@@ -88,7 +92,8 @@ target_compile_definitions(Vortex-Config INTERFACE
     ${VT_PLATFORM_DEFINE}
     $<$<CONFIG:Debug>:VT_DEBUG>
     $<$<CONFIG:RelWithDebInfo>:VT_RELEASE>
-    $<$<CONFIG:Release,MinSizeRel>:VT_DIST>
+    $<$<AND:$<CONFIG:Release,MinSizeRel>,$<BOOL:${VT_RELEASE_LOGGING}>>:VT_RELEASE>
+    $<$<AND:$<CONFIG:Release,MinSizeRel>,$<NOT:$<BOOL:${VT_RELEASE_LOGGING}>>>:VT_DIST>
     # TODO(v1tr10l7): Vortex doesn't build with assertions disabled yet, so
     # they're on in every configuration for now.
     VT_ENABLE_ASSERTIONS

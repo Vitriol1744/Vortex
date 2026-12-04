@@ -44,6 +44,8 @@ Options:
                           android default: gradle's own choice)
   -t, --target NAME       host/web: build only this CMake target (e.g. Nexus)
   -v, --verbose           print every compile/link command
+  -D NAME=VALUE           host/web: set a CMake cache variable
+                          (e.g. -DVT_RELEASE_LOGGING=ON)
   -h, --help              show this help
 Anything after `--` is passed to the underlying build tool.
 EOF
@@ -59,6 +61,7 @@ target=""
 prefix=""
 verbose=0
 passthrough=()
+defines=()
 
 while (($#)); do
     case "$1" in
@@ -73,6 +76,8 @@ while (($#)); do
         -t | --target) target="${2:?--target needs a name}"; shift ;;
         -p | --prefix) prefix="${2:?--prefix needs a directory}"; install=1; shift ;;
         -v | --verbose) verbose=1 ;;
+        -D) defines+=("-D${2:?-D needs NAME=VALUE}"); shift ;;
+        -D*) defines+=("$1") ;;
         -h | --help) usage; exit 0 ;;
         --) shift; passthrough=("$@"); break ;;
         *) echo "build.sh: unknown argument '$1' (see --help)" >&2; exit 2 ;;
@@ -260,9 +265,14 @@ build_web() {
             echo "build.sh: warning: no clang-scan-deps in '$llvm_root';" \
                 "module scanning may pick up a mismatched host one" >&2
         fi
+        configure+=("${defines[@]}")
         log "Configuring web ($build_type): emcmake cmake ${configure[*]}"
         step="configuring (web, $build_type)"
         emcmake cmake "${configure[@]}"
+    elif ((${#defines[@]})); then
+        log "Setting ${defines[*]} in $build_dir"
+        step="configuring (web, $build_type)"
+        cmake -B "$build_dir" "${defines[@]}"
     else
         log "Already configured: $build_dir (use --clean to start over)"
     fi
@@ -326,9 +336,14 @@ build_host() {
             configure+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache
                 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
         fi
+        configure+=("${defines[@]}")
         log "Configuring ($build_type): cmake ${configure[*]}"
         step="configuring ($build_type)"
         cmake "${configure[@]}"
+    elif ((${#defines[@]})); then
+        log "Setting ${defines[*]} in $build_dir"
+        step="configuring ($build_type)"
+        cmake -B "$build_dir" "${defines[@]}"
     else
         log "Already configured: $build_dir (use --clean to start over)"
     fi

@@ -169,4 +169,8 @@ if(NOT EMSCRIPTEN AND NOT ANDROID)
   install(DIRECTORY ${CMAKE_SOURCE_DIR}/DotNet DESTINATION .
       COMPONENT ${PROJECT_NAME}
       PATTERN "*.pdb" EXCLUDE)
+  # ImGui reads the panel layout from imgui.ini in the working directory;
+  # without one the editor starts with no viewport, hierarchy or inspector.
+  install(FILES ${CMAKE_SOURCE_DIR}/imgui.ini DESTINATION .
+      COMPONENT ${PROJECT_NAME})
 endif()
