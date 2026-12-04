@@ -1,73 +1,172 @@
 # Vortex Engine
 
-[![Build](https://github.com/Vitriol1744/Vortex/actions/workflows/build.yml/badge.svg)](https://github.com/Vitriol1744/Vortex/actions/workflows/build.yml)
+[![Nightly](https://github.com/Vitriol1744/Vortex/actions/workflows/nightly.yml/badge.svg)](https://github.com/Vitriol1744/Vortex/actions/workflows/nightly.yml)
+
 <img src="./screenshot.png">
 
+A game engine written in C++23 (named modules) on top of Vulkan, with an
+editor (Nexus), C# scripting and a launcher (Horizon). It's a hobby project:
+things move fast and break sometimes.
 
-## Description
-Low level game engine being written in modern C++23 utilizing powerful Vulkan API
+## Trying it out
 
-## Dependencies
-To be able to use Vortex you need to install a few dependencies:
+There's no stable release yet. Every push to `master` builds a fresh editor
+and publishes it as the
+[nightly release](https://github.com/Vitriol1744/Vortex/releases/tag/nightly):
 
-* Modern C++ compiler, e.g: clang++-18
-* Vulkan SDK 
-* Platform specific window server dev tools
-
-### Setup on Arch derivates
-```
-sudo pacman -S git cmake base-devel vulkan-devel clang ninja libx11 wayland libxinerama 
-```
-
-### Setup on Debian based distros
-```
-sudo apt update
-sudo apt install -y build-essential ninja-build clang vulkan-tools libvulkan-dev vulkan-validationlayers-dev spirv-tools libx11-dev libwayland-bin libxrandr-dev libxinerama-dev libxcursor-dev
-wget https://apt.llvm.org/llvm.sh
-sudo chmod u+x llvm.sh
-./llvm.sh 18
+```sh
+tar xf vortex-*-linux-x86_64.tar.gz
+cd vortex-*/
+./Nexus
 ```
 
+You need an up to date x86_64 Linux (it's built on Arch, so an older glibc
+won't do), a Vulkan driver and the .NET 10 SDK for scripting.
 
 ## Building
-The first thing you have to do is to sync shaderc dependencies and generate the CMake Cache for the build system of your choice, e.g. Ninja like this:
-```
-(cd Vortex-Engine/vendor/shaderc && ./utils/git-sync-deps) && cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Debug
+
+Linux is the main platform. Install the toolchain and libraries; on Arch:
+
+```sh
+sudo pacman -S base-devel git clang lld cmake ninja python ccache dotnet-sdk \
+    vulkan-headers vulkan-icd-loader vulkan-validation-layers curl zlib \
+    libx11 libxcb libxkbcommon wayland wayland-protocols gtk3
 ```
 
-Afterwards you can build the engine using:
-```
-cmake --build build
+Other distros need the same things under their own names. Clang has to be
+recent enough for C++ modules (20+), and CMake 3.28 or newer.
+
+Then clone with the submodules, fetch shaderc's own dependencies and build:
+
+```sh
+git clone --recursive https://github.com/Vitriol1744/Vortex.git
+cd Vortex
+(cd Vortex-Engine/vendor/shaderc && ./utils/git-sync-deps)
+dotnet build Vortex-ScriptCore/Vortex-ScriptCore.csproj
+./build.sh debug -r
 ```
 
-The binaries are stored inside the ./bin directory
+`build.sh` picks the compiler, caches with ccache when it's installed and sizes
+the job count by your RAM. A few useful variants:
 
-## Support
-Vortex currently supports Linux with wayland or Xlib and Windows
+```sh
+./build.sh release -t Nexus     # only the editor
+./build.sh release --install    # self-contained editor in dist/Release
+./build.sh web -r               # WebAssembly build, served on :8080
+./build.sh --help
+```
+
+Binaries end up in `bin/<Config>/`.
+
+## Platforms
+
+| Platform | State |
+|---|---|
+| Linux (Wayland, X11) | Main target, used every day |
+| Windows | Window backend exists (GLFW), not built regularly |
+| Android | Builds; work in progress |
+| Web | Builds; can't render until there's a WebGPU backend |
+
+## Repository layout
+
+| Directory | What's in it |
+|---|---|
+| `Vortex-Engine/` | The engine: core, renderer, scene, physics, audio, scripting host |
+| `Nexus/` | The editor |
+| `Vortex-ScriptCore/` | C# side of the scripting API |
+| `Horizon/` | Launcher and its release server |
+| `Sandbox/` | Test project |
+| `Vortex-Android/` | Gradle project for Android |
+| `assets/` | Shaders, editor resources, project templates |
+
+## Dependencies
+
+Everything except the Vulkan loader, system libraries and .NET is a submodule
+under `Vortex-Engine/vendor/` and gets built with the engine.
+
+| Library | Used for |
+|---|---|
+| Prism | Containers, strings, filesystem and other basics, in place of most of the STL |
+| Vulkan Memory Allocator | GPU memory allocation in the Vulkan backend |
+| shaderc | Compiling GLSL and HLSL shaders to SPIR-V at runtime (hot reload included) |
+| SPIRV-Cross | Reading descriptor bindings back out of compiled shaders |
+| GLM | Math |
+| EnTT | Entity-component storage behind scenes |
+| PhysX | Rigid-body physics |
+| miniaudio | Audio playback and mixing |
+| Coral | Hosting .NET for C# scripting |
+| assimp | Importing meshes (glTF, FBX, OBJ...) |
+| stb_image | Loading textures and HDR environment maps |
+| nlohmann/json | Project files, scenes, editor settings |
+| Dear ImGui | Editor UI |
+| ImGuizmo | Transform gizmos in the editor viewport |
+| nativefiledialog-extended | Native open/save dialogs |
+| GLFW | Window and input on Windows (Linux uses X11/Wayland directly) |
+| Tracy | Profiling (`VT_ENABLE_PROFILING`) |
+| Vulkan headers, wayland-protocols, android_native_app_glue | Platform glue |
+
+Optional: Steam Audio for spatial audio (`VT_ENABLE_STEAM_AUDIO`, downloaded
+at configure time) and FMOD (`VT_ENABLE_FMOD`, which you download yourself
+under FMOD's license).
+
+## Credits
+
+Vortex is written by v1tr10l7. It wouldn't exist without these projects and
+the people behind them:
+
+- [Prism](https://github.com/CryptixOS/Prism) by v1tr10l7 and the CryptixOS
+  contributors. The utility library shared with the CryptixOS kernel.
+- [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator)
+  by AMD (GPUOpen). Memory allocation library for Vulkan.
+- [shaderc](https://github.com/google/shaderc) by Google. Shader compiler
+  library built around Khronos' glslang and SPIRV-Tools.
+- [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) by the Khronos
+  Group (originally Hans-Kristian Arntzen). SPIR-V parsing, reflection and
+  cross-compilation.
+- [GLM](https://github.com/g-truc/glm) by Christophe Riccio (G-Truc). Header-only
+  math library modelled on GLSL.
+- [EnTT](https://github.com/skypjack/entt) by Michele Caini (skypjack).
+  Header-only entity-component system.
+- [PhysX](https://github.com/NVIDIA-Omniverse/PhysX) by NVIDIA. Real-time
+  physics SDK.
+- [miniaudio](https://github.com/mackron/miniaudio) by David Reid (mackron).
+  Single-file audio playback and capture library.
+- [Coral](https://github.com/StudioCherno/Coral) by Studio Cherno. C++ / .NET
+  interop for hosting the CoreCLR runtime.
+- [assimp](https://github.com/assimp/assimp) by the assimp team. Imports
+  40-odd 3D model formats into one in-memory format.
+- [stb](https://github.com/nothings/stb) by Sean Barrett. Single-file public
+  domain libraries; Vortex uses stb_image.
+- [nlohmann/json](https://github.com/nlohmann/json) by Niels Lohmann. JSON for
+  modern C++.
+- [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut.
+  Immediate-mode GUI library.
+- [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) by Cédric Guillemet.
+  Gizmos and widgets for Dear ImGui.
+- [nativefiledialog-extended](https://github.com/btzy/nativefiledialog-extended)
+  by Bernard Teo (btzy). Native file dialogs for Windows, macOS and Linux.
+- [GLFW](https://github.com/glfw/glfw) by Camilla Löwy, Marcus Geelnard and
+  contributors. Window, context and input library.
+- [Tracy](https://github.com/wolfpld/tracy) by Bartosz Taudul (wolfpld).
+  Frame profiler with nanosecond resolution.
+- [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) by the
+  Khronos Group.
+- [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)
+  by freedesktop.org.
+- android_native_app_glue from the Android Open Source Project.
+- [Steam Audio](https://github.com/ValveSoftware/steam-audio) by Valve
+  (optional). Spatial audio and acoustics.
+
+Licenses for all of these are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Roadmap
-You can find the roadmap at: https://trello.com/b/NwfDrxwK/vortex-engine
 
-
-## Authors and acknowledgment
-* v1tr10l7
-
-### Credits
-* [assimp](https://github.com/assimp/assimp.git) - Open Asset Import Library is a library to load various 3d file formats into a shared, in-memory format. It supports more than 40 file formats for import and a growing selection of file formats for export.
-* [entt](https://github.com/skypjack/entt.git) - EnTT is a header-only, tiny and easy to use library for game programming and much more written in modern C++.
-* [fmt](https://github.com/fmtlib/fmt.git) - {fmt} is an open-source formatting library providing a fast and safe alternative to C stdio and C++ iostreams.
-* [glm](https://github.com/g-truc/glm.git) - OpenGL Mathematics (GLM) is a header only C++ mathematics library for graphics software based on the OpenGL Shading Language (GLSL) specifications.
-* [glfw](https://github.com/glfw/glfw.git) - GLFW is an Open Source, multi-platform library for OpenGL, OpenGL ES and Vulkan application development.
-    It provides a simple, platform-independent API for creating windows, contexts and surfaces, reading input, handling events, etc.
-* [imgui](https://github.com/ocornut/imgui.git) - Dear ImGui is a bloat-free graphical user interface library for C++.
-* [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo.git) - ImGizmo is a small library built ontop of Dear ImGui that allow you to manipulate(Rotate & translate at the moment) 4x4 float matrices
-* [magic_enum](https://github.com/Neargye/magic_enum.git) - Header-only C++17 library provides static reflection for enums, work with any enum type without any macro or boilerplate code.
-* [shaderc](https://github.com/google/shaderc.git) - A collection of tools, libraries and tests for shader compilation.
-* [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross.git) - SPIRV-Cross is a tool designed for parsing and converting SPIR-V to other shader languages.
-* [stb](https://github.com/nothings/stb.git) - single-file public domain (or MIT licensed) libraries for C/C++
-* [tracy](https://github.com/wolfpld/tracy.git) - A real time, nanosecond resolution, remote telemetry, hybrid frame and sampling profiler for games and other applications.
-* [VulkanMemoryAllocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git) - Easy to integrate Vulkan memory allocation library.
-
+https://trello.com/b/NwfDrxwK/vortex-engine
 
 ## License
-Vortex is licensed under the [MIT License](LICENSE). Third-party components keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Vortex is licensed under the [MIT License](LICENSE). Third-party components
+keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Note that Prism is currently GPL-2.0-or-later, so binaries that link it fall
+under the GPL until it's relicensed.
