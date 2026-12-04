@@ -90,6 +90,15 @@ target_compile_definitions(prism PUBLIC PRISM_USE_NAMESPACE=1)
 target_compile_options(prism PUBLIC -frtti -fexceptions)
 # add_subdirectory(vendor/magic_enum)
 add_subdirectory(vendor/shaderc)
+# The glslang that shaderc's git-sync-deps pins uses uint32_t in SpvBuilder.h
+# without including <cstdint>, which newer libstdc++ no longer pulls in
+# through other headers.
+foreach(_glslang_lib IN ITEMS SPIRV glslang MachineIndependent GenericCodeGen
+        shaderc_util shaderc shaderc_shared)
+  if (TARGET ${_glslang_lib})
+    target_compile_options(${_glslang_lib} PRIVATE -include cstdint)
+  endif()
+endforeach()
 add_subdirectory(vendor/SPIRV-Cross)
 add_subdirectory(vendor/tracy)
 
