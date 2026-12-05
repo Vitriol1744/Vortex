@@ -11,8 +11,19 @@ things move fast and break sometimes.
 ## Trying it out
 
 There's no stable release yet. Every push to `master` builds a fresh editor
-and publishes it as the
-[nightly release](https://github.com/Vitriol1744/Vortex/releases/tag/nightly):
+and launcher and publishes them as the
+[nightly release](https://github.com/Vitriol1744/Vortex/releases/tag/nightly).
+
+The easy way is the launcher, Horizon. It downloads the editor for you,
+tells you when there's a newer nightly, and keeps your projects in one list:
+
+```sh
+tar xf horizon-*-linux-x86_64.tar.gz
+cd horizon-*/
+./Horizon
+```
+
+Or grab the editor directly:
 
 ```sh
 tar xf vortex-*-linux-x86_64.tar.gz

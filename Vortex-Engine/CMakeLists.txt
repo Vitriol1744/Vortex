@@ -9,6 +9,7 @@ project(Vortex-Engine VERSION 0.1)
 
 include(cmake/Dependencies.cmake)
 include(cmake/Module.cmake)
+include(cmake/Install.cmake)
 
 # Vortex imports Prism's named modules. Set after the vendored dependencies
 # are added so only Vortex's own targets get dependency-scanned.

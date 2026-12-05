@@ -7,11 +7,17 @@
 # Builds the editor (Release) on every push to master and replaces the
 # "nightly" GitHub release with it:
 #
-#   vortex-<version>-linux-x86_64.tar.gz   Nexus + lib/ + assets/ + DotNet/
-#   manifest.json                          Horizon's release manifest
+#   vortex-<version>-linux-x86_64.tar.gz     the editor: Nexus + lib/ +
+#                                            assets/ + DotNet/
+#   horizon-<version>-linux-x86_64.tar.gz    the launcher, which installs
+#                                            the editor from manifest.json
+#   manifest.json                            Horizon's release manifest
 #
-# Horizon can install it directly: set its manifest URL to
+# Horizon reads that manifest by default (HORIZON_MANIFEST_URL):
 #   https://github.com/<owner>/<repo>/releases/download/nightly/manifest.json
+#
+# Each nightly gets its own version, 0.3.0-nightly.<UTC timestamp>, so
+# Horizon sees a newer build after every push.
 #
 # Built in an Arch Linux container, the same toolchain Vortex is developed
 # with (clang, CMake 4, system fmt, .NET 10). The binaries therefore need a
@@ -39,7 +45,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSION: 0.3.0-nightly
+  BASE_VERSION: 0.3.0
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 3G
 
@@ -79,6 +85,11 @@ jobs:
           git submodule update --init --depth 1 --jobs 8 -- $paths
           (cd Vortex-Engine/vendor/shaderc && python3 utils/git-sync-deps)
 
+      # Fixed-width, so Horizon's version comparison (the part after '-'
+      # compares as text) orders the nightlies by date.
+      - name: Pick the version
+        run: echo "VERSION=$BASE_VERSION-nightly.$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+
       - name: Restore compiler cache
         uses: actions/cache@v4
         with:
@@ -98,6 +109,10 @@ jobs:
       - name: Build and install Nexus
         run: ./build.sh release -t Nexus --install --prefix dist/vortex -DVT_RELEASE_LOGGING=ON
 
+      # Same build directory, so only Horizon's own sources are compiled.
+      - name: Build and install Horizon
+        run: ./build.sh release -t Horizon --install --prefix "dist/horizon-$VERSION"
+
       # Packs that directory and writes Horizon's manifest. Release assets are
       # flat, so the manifest's URLs become bare file names.
       - name: Package
@@ -115,16 +130,19 @@ jobs:
                   artifact["url"] = artifact["url"].rsplit("/", 1)[-1]
           json.dump(manifest, open(path, "w"), indent=2)
           EOF
-          ls -lh "$www/releases/$VERSION" "$www/manifest.json"
+          echo "$VERSION" > "dist/horizon-$VERSION/VERSION"
+          tar -C dist -cf - "horizon-$VERSION" | pigz -9 > "dist/horizon-$VERSION-linux-x86_64.tar.gz"
+          ls -lh "$www/releases/$VERSION" "$www/manifest.json" dist/*.tar.gz
 
       # Also on every run's page, for a week: handy when a push breaks the
       # release, and the way to get the build out of a local act run.
       - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
-          name: vortex-${{ env.VERSION }}-linux-x86_64
+          name: vortex-nightly-linux-x86_64
           path: |
             dist/www/releases/${{ env.VERSION }}/*.tar.gz
+            dist/horizon-*.tar.gz
             dist/www/manifest.json
           retention-days: 7
 
@@ -142,6 +160,10 @@ jobs:
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" \
-            --notes "Automatic build of ${GITHUB_SHA} from master. Linux x86_64. Untested; may not start." \
+            --notes "Automatic build of ${GITHUB_SHA} from master ($VERSION). Linux x86_64. Untested; may not start.
+
+          - vortex-*.tar.gz: the editor. Unpack it and run ./Nexus from inside.
+          - horizon-*.tar.gz: the launcher. Unpack it, run ./Horizon, and install the editor from its Engines page." \
             "$www/releases/$VERSION"/*.tar.gz \
+            dist/horizon-*.tar.gz \
             "$www/manifest.json"

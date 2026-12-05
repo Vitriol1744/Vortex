@@ -71,106 +71,12 @@ if(EMSCRIPTEN)
   target_link_options(${PROJECT_NAME} PRIVATE -lidbfs.js)
 endif()
 
+# Install: a self-contained editor directory (see cmake/Install.cmake)
 # ------------------------------------------------------------------------------
-# Install: a self-contained, relocatable editor directory
-#
-#   cmake --install build-release --component Nexus --prefix ~/vortex
-#   (or ./build.sh release --install [--prefix ~/vortex])
-#
-#   <prefix>/Nexus      RUNPATH $ORIGIN/lib
-#   <prefix>/lib/       every shared library Nexus loads from outside the
-#                       system directories (the engine, Prism, assimp, imgui,
-#                       fmt...), RUNPATH $ORIGIN
-#   <prefix>/assets/    \ loaded relative to the working directory: run Nexus
-#   <prefix>/DotNet/    / from <prefix>
-#
-# Only the Nexus component is meant to be installed: the vendored libraries
-# register install rules of their own (headers, CMake packages), which a plain
-# `cmake --install` would copy too.
-# ------------------------------------------------------------------------------
-if(NOT EMSCRIPTEN AND NOT ANDROID)
-  if(WIN32)
-    set(_nexus_lib_dir .)   # DLLs are found next to the executable
-  else()
-    set(_nexus_lib_dir lib)
-    set_target_properties(${PROJECT_NAME} PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-  endif()
-
-  # The prefix is laid out like an application bundle, not a Unix tree: Nexus
-  # at the top, its libraries in lib/. Refuse the system prefixes, where that
-  # would scatter it (and a private libfmt) over /usr/local/lib.
-  install(CODE [[
-    if(CMAKE_INSTALL_PREFIX MATCHES "^/(usr|usr/local|opt)/?$")
-      message(FATAL_ERROR "Nexus installs as a self-contained directory; "
-          "pass --prefix <dir> (e.g. --prefix ~/vortex), not ${CMAKE_INSTALL_PREFIX}")
-    endif()
-  ]] COMPONENT ${PROJECT_NAME})
-
-  install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION . COMPONENT ${PROJECT_NAME})
-
-  # The shared libraries Nexus loads, found the way the loader finds them
-  # (from the build tree's Nexus, through its RUNPATH), direct or not. Done by
-  # hand: install(RUNTIME_DEPENDENCIES) leaves out the project's own targets
-  # (the engine, Prism, assimp, imgui...), expecting install(TARGETS) for each.
-  install(CODE "
-    set(_nexus_executable \"$<TARGET_FILE:${PROJECT_NAME}>\")
-    set(_nexus_search \"${CMAKE_BINARY_DIR}/bin\")
-    set(_nexus_lib_dir \"${_nexus_lib_dir}\")
-  " COMPONENT ${PROJECT_NAME})
-  install(CODE [[
-    file(GET_RUNTIME_DEPENDENCIES
-        EXECUTABLES "${_nexus_executable}"
-        DIRECTORIES "${_nexus_search}"
-        RESOLVED_DEPENDENCIES_VAR _deps
-        UNRESOLVED_DEPENDENCIES_VAR _missing
-        # Windows API sets.
-        PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
-        # fmt is a system package on Linux (find_package), but not one every
-        # distribution installs: ship it.
-        POST_INCLUDE_REGEXES "libfmt"
-        # Everything else from the system (libc, libstdc++, the Vulkan loader,
-        # X11/Wayland, GTK...) comes from the machine it runs on.
-        POST_EXCLUDE_REGEXES "^/usr/" "^/lib" "^/opt/" "^/nix/"
-            ".*[Ss]ystem32/.*\\.dll$")
-    if(_missing)
-      message(FATAL_ERROR "Nexus needs libraries that can't be found: ${_missing}")
-    endif()
-    foreach(_dep IN LISTS _deps)
-      file(INSTALL DESTINATION "${CMAKE_INSTALL_PREFIX}/${_nexus_lib_dir}"
-          TYPE SHARED_LIBRARY FOLLOW_SYMLINK_CHAIN FILES "${_dep}")
-    endforeach()
-  ]] COMPONENT ${PROJECT_NAME})
-
-  # The libraries were copied as they were built, with RUNPATHs into the build
-  # tree; point them at each other instead.
-  if(NOT WIN32 AND NOT APPLE)
-    install(CODE [[
-      file(GLOB _libs "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/*.so*")
-      foreach(_lib IN LISTS _libs)
-        if(IS_SYMLINK "${_lib}")
-          continue()
-        endif()
-        # READ_ELF leaves a variable alone when the entry is missing: don't
-        # let the previous library's answer stand.
-        unset(_rpath)
-        unset(_runpath)
-        file(READ_ELF "${_lib}" RPATH _rpath RUNPATH _runpath)
-        # RPATH_SET can only rewrite an entry that exists; a library without
-        # one depends on nothing outside the system.
-        if(_rpath OR _runpath)
-          file(RPATH_SET FILE "${_lib}" NEW_RPATH "$ORIGIN")
-        endif()
-      endforeach()
-    ]] COMPONENT ${PROJECT_NAME})
-  endif()
-
-  install(DIRECTORY ${CMAKE_SOURCE_DIR}/assets DESTINATION .
-      COMPONENT ${PROJECT_NAME})
-  install(DIRECTORY ${CMAKE_SOURCE_DIR}/DotNet DESTINATION .
-      COMPONENT ${PROJECT_NAME}
-      PATTERN "*.pdb" EXCLUDE)
-  # ImGui reads the panel layout from imgui.ini in the working directory;
-  # without one the editor starts with no viewport, hierarchy or inspector.
-  install(FILES ${CMAKE_SOURCE_DIR}/imgui.ini DESTINATION .
-      COMPONENT ${PROJECT_NAME})
-endif()
+# Nexus loads assets/ and DotNet/ relative to the working directory, and ImGui
+# reads the panel layout from imgui.ini there; without one the editor starts
+# with no viewport, hierarchy or inspector.
+vt_install_application(${PROJECT_NAME}
+    ASSETS ALL
+    DIRECTORIES ${CMAKE_SOURCE_DIR}/DotNet
+    FILES ${CMAKE_SOURCE_DIR}/imgui.ini)

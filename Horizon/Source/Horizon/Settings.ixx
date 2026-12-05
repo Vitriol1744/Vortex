@@ -44,7 +44,7 @@ export namespace Horizon
 
     struct Settings
     {
-        String                ManifestUrl = "http://localhost:8000/manifest.json";
+        String                ManifestUrl = HORIZON_MANIFEST_URL;
         Path                  InstallDirectory;
         Path                  ProjectsDirectory;
         /// An install's version, or "local:<name>".

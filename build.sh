@@ -35,11 +35,12 @@ Options:
   -r, --run               host: run Nexus after building; web: serve it on
                           http://localhost:8080 (with the COOP/COEP headers
                           threads need)
-  -i, --install           host: install Nexus, its libraries, assets/ and
-                          DotNet/ into one directory (cmake --install);
+  -i, --install           host: install Nexus (or Horizon, with -t Horizon),
+                          its libraries and assets into one directory
+                          (cmake --install);
                           android: install the APK on a connected device
   -p, --prefix DIR        host: where --install puts it
-                          (default: dist/<Config>)
+                          (default: dist/<Config>, dist/Horizon-<Config>)
   -j, --jobs N            parallel jobs (host default: by RAM, ~1.5GB a job;
                           android default: gradle's own choice)
   -t, --target NAME       host/web: build only this CMake target (e.g. Nexus)
@@ -369,15 +370,20 @@ build_host() {
         "$c_dim" "${#libs[@]}" "${build_dir#"$ROOT"/}/bin" "$c_off"
 
     if ((install)); then
-        # Only the Nexus component: the vendored libraries' own install rules
-        # (headers, CMake packages) aren't part of the editor.
+        # Only the application's own component: the vendored libraries'
+        # install rules (headers, CMake packages) aren't part of it. Nexus
+        # unless the target is Horizon.
+        local component=Nexus default_prefix="$ROOT/dist/$build_type"
+        if [[ "$target" == Horizon ]]; then
+            component=Horizon default_prefix="$ROOT/dist/Horizon-$build_type"
+        fi
         local destination
-        destination="$(realpath -m "${prefix:-$ROOT/dist/$build_type}")"
-        log "Installing into $destination"
-        step="installing into $destination"
-        cmake --install "$build_dir" --component Nexus --prefix "$destination"
-        printf '  Installed: %s  (run it from there: cd %q && ./Nexus)\n' \
-            "$destination" "$destination"
+        destination="$(realpath -m "${prefix:-$default_prefix}")"
+        log "Installing $component into $destination"
+        step="installing $component into $destination"
+        cmake --install "$build_dir" --component "$component" --prefix "$destination"
+        printf '  Installed: %s  (run it from there: cd %q && ./%s)\n' \
+            "$destination" "$destination" "$component"
         ((run)) || return 0
     fi
 

@@ -43,3 +43,16 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     CURL::libcurl
 )
 target_compile_options(${PROJECT_NAME} PRIVATE -Wno-nontrivial-memcall)
+
+# Where Horizon looks for releases until its settings say otherwise: the
+# nightly build published by .github/workflows/nightly.yml.
+set(HORIZON_MANIFEST_URL
+    "https://github.com/Vitriol1744/Vortex/releases/download/nightly/manifest.json"
+    CACHE STRING "Default release manifest URL for Horizon")
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    HORIZON_MANIFEST_URL="${HORIZON_MANIFEST_URL}")
+
+# A self-contained launcher directory (see cmake/Install.cmake). It needs only
+# the fonts, its icon and the ImGui shaders; the engine releases it installs
+# carry their own assets.
+vt_install_application(${PROJECT_NAME} ASSETS fonts icons shaders)

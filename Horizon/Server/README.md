@@ -17,7 +17,8 @@ python3 Horizon/Server/horizon_server.py list
 python3 Horizon/Server/horizon_server.py verify     # re-check sizes and sha256
 python3 Horizon/Server/horizon_server.py remove 0.0.1
 
-# Serve on http://localhost:8000/manifest.json (Horizon's default URL).
+# Serve on http://localhost:8000/manifest.json (point Horizon at it in its
+# settings, or run `Horizon --manifest http://localhost:8000/manifest.json`).
 # --throttle (KB/s) slows downloads so the progress bar and Cancel can be seen.
 python3 Horizon/Server/horizon_server.py serve --throttle 2048
 ```
