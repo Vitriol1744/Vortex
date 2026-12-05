@@ -54,17 +54,17 @@ git clone --recursive https://github.com/Vitriol1744/Vortex.git
 cd Vortex
 (cd Vortex-Engine/vendor/shaderc && ./utils/git-sync-deps)
 dotnet build Vortex-ScriptCore/Vortex-ScriptCore.csproj
-././Meta/build.sh debug -r
+./build.sh debug -r
 ```
 
-`./Meta/build.sh` picks the compiler, caches with ccache when it's installed and sizes
+`build.sh` picks the compiler, caches with ccache when it's installed and sizes
 the job count by your RAM. A few useful variants:
 
 ```sh
-././Meta/build.sh release -t Nexus     # only the editor
-././Meta/build.sh release --install    # self-contained editor in dist/Release
-././Meta/build.sh web -r               # WebAssembly build, served on :8080
-././Meta/build.sh --help
+./build.sh release -t Nexus     # only the editor
+./build.sh release --install    # self-contained editor in dist/Release
+./build.sh web -r               # WebAssembly build, served on :8080
+./build.sh --help
 ```
 
 Binaries end up in `bin/<Config>/`.
