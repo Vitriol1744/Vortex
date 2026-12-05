@@ -2,9 +2,6 @@
 
 [![Release](https://github.com/Vitriol1744/Vortex/actions/workflows/release.yml/badge.svg)](https://github.com/Vitriol1744/Vortex/actions/workflows/release.yml)
 
-# Screenshot
-More screenshots are in [Meta/screenshots](./Meta/screenshots/).
-<img src="./Meta/screenshots/sponza.png">
 ![til](https://raw.githubusercontent.com/Vitriol1744/Vortex/master/Meta/gifs/sponza.gif)
 
 A game engine written in C++23 (named modules) on top of Vulkan, with an
