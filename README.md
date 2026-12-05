@@ -1,6 +1,6 @@
 # Vortex Engine
 
-[![Nightly](https://github.com/Vitriol1744/Vortex/actions/workflows/nightly.yml/badge.svg)](https://github.com/Vitriol1744/Vortex/actions/workflows/nightly.yml)
+[![Release](https://github.com/Vitriol1744/Vortex/actions/workflows/release.yml/badge.svg)](https://github.com/Vitriol1744/Vortex/actions/workflows/release.yml)
 
 <img src="./screenshot.png">
 
@@ -170,6 +170,20 @@ the people behind them:
 
 Licenses for all of these are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Releases
+
+Every push to `master` replaces the
+[nightly](https://github.com/Vitriol1744/Vortex/releases/tag/nightly). A
+version gets its own release by pushing a tag:
+
+```sh
+git tag v0.3.0 && git push origin v0.3.0       # stable
+git tag v0.4.0-rc1 && git push origin v0.4.0-rc1   # preview
+```
+
+Horizon reads the list straight from GitHub, so a new release shows up there
+as soon as the workflow finishes.
 
 ## Roadmap
 

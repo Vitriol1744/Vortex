@@ -4,47 +4,62 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Builds the editor (Release) on every push to master and replaces the
-# "nightly" GitHub release with it:
+# Builds the editor and the launcher (Release) and publishes them as a GitHub
+# release:
+#
+#   push to master      replaces the "nightly" pre-release; the version is
+#                       <next>-nightly.<UTC timestamp>, where <next> is the
+#                       newest v* tag with its minor version bumped
+#                       (BASE_VERSION before there's any)
+#   push a tag v1.2.3   the release "v1.2.3", channel stable
+#   push a tag v1.2.3-rc1
+#                       the pre-release "v1.2.3-rc1", channel preview
+#
+# Each release carries:
 #
 #   vortex-<version>-linux-x86_64.tar.gz     the editor: Nexus + lib/ +
 #                                            assets/ + DotNet/
-#   horizon-<version>-linux-x86_64.tar.gz    the launcher, which installs
-#                                            the editor from manifest.json
-#   manifest.json                            Horizon's release manifest
+#   horizon-<version>-linux-x86_64.tar.gz    the launcher
+#   manifest.json                            a Horizon manifest for this
+#                                            release alone
 #
-# Horizon reads that manifest by default (HORIZON_MANIFEST_URL):
-#   https://github.com/<owner>/<repo>/releases/download/nightly/manifest.json
+# Horizon reads the repository's releases straight from GitHub's API
+# (HORIZON_MANIFEST_URL = github:owner/repo): the version comes from the
+# vortex-<version>-<platform> asset name, the checksum from GitHub's asset
+# digest. So making a release is only:
 #
-# Each nightly gets its own version, 0.3.0-nightly.<UTC timestamp>, so
-# Horizon sees a newer build after every push.
+#   git tag v0.3.0 && git push origin v0.3.0
 #
 # Built in an Arch Linux container, the same toolchain Vortex is developed
 # with (clang, CMake 4, system fmt, .NET 10). The binaries therefore need a
 # glibc at least as new as Arch's.
 #
 # Run it locally with act (https://github.com/nektos/act); the publish step is
-# skipped there, the tarball lands in --artifact-server-path instead:
+# skipped there, the tarballs land in --artifact-server-path instead:
 #
 #   act push -j linux --artifact-server-path /tmp/vortex-artifacts
-name: Nightly
+name: Release
 
 on:
   push:
     branches: [master]
+    tags: ["v*"]
+    # Not evaluated for tag pushes.
     paths-ignore: ["website/**", ".github/workflows/website.yml"]
   workflow_dispatch: # "Run workflow" button in the Actions tab
 
-# Creating releases and moving the tag.
+# Creating releases and moving the nightly tag.
 permissions:
   contents: write
 
-# A newer push cancels the build still running for an older one.
+# A newer push to master cancels the nightly still building for an older one;
+# tagged releases always finish.
 concurrency:
-  group: nightly
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 env:
+  # The nightlies' version until the first v* tag exists.
   BASE_VERSION: 0.3.0
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 3G
@@ -54,6 +69,11 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     timeout-minutes: 300
+    # A container's default shell is sh; the steps use bash (arrays,
+    # ${var::7}), and with it -o pipefail.
+    defaults:
+      run:
+        shell: bash
 
     steps:
       # git must exist before checkout, or actions/checkout downloads a
@@ -85,10 +105,41 @@ jobs:
           git submodule update --init --depth 1 --jobs 8 -- $paths
           (cd Vortex-Engine/vendor/shaderc && python3 utils/git-sync-deps)
 
-      # Fixed-width, so Horizon's version comparison (the part after '-'
-      # compares as text) orders the nightlies by date.
+      # VERSION, CHANNEL (stable, preview or nightly) and TAG (the release's
+      # tag) for the steps below.
+      #
+      # The nightly's timestamp is fixed-width: Horizon compares the part
+      # after '-' as text. Its base is one minor version past the newest
+      # stable tag, so a nightly built after v0.3.0 (0.4.0-nightly...) sorts
+      # after it, not before.
       - name: Pick the version
-        run: echo "VERSION=$BASE_VERSION-nightly.$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+            if ! echo "$version" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.]+)?$'; then
+              echo "::error::Tag $GITHUB_REF_NAME isn't v<version> (e.g. v0.3.0, v0.4.0-rc1)"
+              exit 1
+            fi
+            case "$version" in
+              *-*) channel=preview ;;
+              *) channel=stable ;;
+            esac
+            tag="$GITHUB_REF_NAME"
+          else
+            git fetch --quiet --tags origin
+            latest=$(git tag -l 'v*' --sort=-v:refname | grep -vF -e - | head -n 1 || true)
+            if [ -n "$latest" ]; then
+              IFS=. read -r major minor _ <<< "${latest#v}"
+              base="$major.$((minor + 1)).0"
+            else
+              base="$BASE_VERSION"
+            fi
+            version="$base-nightly.$(date -u +%Y%m%d%H%M)"
+            channel=nightly
+            tag=nightly
+          fi
+          echo "Version $version, channel $channel, tag $tag"
+          { echo "VERSION=$version"; echo "CHANNEL=$channel"; echo "TAG=$tag"; } >> "$GITHUB_ENV"
 
       - name: Restore compiler cache
         uses: actions/cache@v4
@@ -113,14 +164,15 @@ jobs:
       - name: Build and install Horizon
         run: ./build.sh release -t Horizon --install --prefix "dist/horizon-$VERSION"
 
-      # Packs that directory and writes Horizon's manifest. Release assets are
+      # Packs both directories and writes a manifest for this release (for a
+      # Horizon pointed at it instead of the repository). Release assets are
       # flat, so the manifest's URLs become bare file names.
       - name: Package
         run: |
           www="dist/www"
           python3 Horizon/Server/horizon_server.py --root "$www" package \
-            --version "$VERSION" --channel nightly --installed dist/vortex \
-            --notes "Nightly build of ${GITHUB_SHA::7}. Not tested; may not start."
+            --version "$VERSION" --channel "$CHANNEL" --installed dist/vortex \
+            --notes "Built from ${GITHUB_SHA::7}."
           python3 - "$www/manifest.json" <<'EOF'
           import json, sys
           path = sys.argv[1]
@@ -139,31 +191,44 @@ jobs:
       - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
-          name: vortex-nightly-linux-x86_64
+          name: vortex-${{ env.VERSION }}-linux-x86_64
           path: |
             dist/www/releases/${{ env.VERSION }}/*.tar.gz
             dist/horizon-*.tar.gz
             dist/www/manifest.json
           retention-days: 7
 
-      # Replaces the previous nightly: the tag moves to this commit. Not
-      # under act, which would publish from a local test run.
-      - name: Publish the nightly release
+      # The nightly replaces the previous one (its tag moves to this commit).
+      # A tagged version gets a release of its own, or its files added to the
+      # release if one was already written by hand for that tag. Not under
+      # act, which would publish from a local test run.
+      - name: Publish the release
         if: ${{ !env.ACT }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          www="dist/www"
-          gh release delete nightly --yes --cleanup-tag || true
-          gh release create nightly \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" \
-            --notes "Automatic build of ${GITHUB_SHA} from master ($VERSION). Linux x86_64. Untested; may not start.
+          files=(dist/www/releases/"$VERSION"/*.tar.gz dist/horizon-*.tar.gz dist/www/manifest.json)
+          howto="- vortex-*.tar.gz: the editor. Unpack it and run ./Nexus from inside.
+          - horizon-*.tar.gz: the launcher. Unpack it, run ./Horizon, and install the editor from its Engines page."
 
-          - vortex-*.tar.gz: the editor. Unpack it and run ./Nexus from inside.
-          - horizon-*.tar.gz: the launcher. Unpack it, run ./Horizon, and install the editor from its Engines page." \
-            "$www/releases/$VERSION"/*.tar.gz \
-            dist/horizon-*.tar.gz \
-            "$www/manifest.json"
+          if [ "$CHANNEL" = nightly ]; then
+            gh release delete nightly --yes --cleanup-tag || true
+            gh release create nightly "${files[@]}" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" \
+              --notes "Automatic build of ${GITHUB_SHA} from master ($VERSION). Linux x86_64. Untested; may not start.
+
+          $howto"
+          elif gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            prerelease=()
+            [ "$CHANNEL" = preview ] && prerelease=(--prerelease)
+            gh release create "$TAG" "${files[@]}" "${prerelease[@]}" \
+              --verify-tag \
+              --title "Vortex $VERSION" \
+              --generate-notes \
+              --notes "$howto"
+          fi

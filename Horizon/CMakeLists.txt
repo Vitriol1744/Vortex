@@ -45,10 +45,11 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 target_compile_options(${PROJECT_NAME} PRIVATE -Wno-nontrivial-memcall)
 
 # Where Horizon looks for releases until its settings say otherwise: the
-# nightly build published by .github/workflows/nightly.yml.
-set(HORIZON_MANIFEST_URL
-    "https://github.com/Vitriol1744/Vortex/releases/download/nightly/manifest.json"
-    CACHE STRING "Default release manifest URL for Horizon")
+# GitHub releases of this repository (the nightly and every tagged version,
+# published by .github/workflows/release.yml). A manifest URL works too, e.g.
+# http://localhost:8000/manifest.json from Horizon/Server.
+set(HORIZON_MANIFEST_URL "github:Vitriol1744/Vortex"
+    CACHE STRING "Default release source for Horizon: github:owner/repo or a manifest URL")
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     HORIZON_MANIFEST_URL="${HORIZON_MANIFEST_URL}")
 

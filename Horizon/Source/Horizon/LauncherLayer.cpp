@@ -1342,7 +1342,7 @@ namespace Horizon
 
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {12.0f, 10.0f});
         section("##downloads", Icon::Download, "Downloads", "Where releases come from and where they go");
-        FieldLabel("RELEASE MANIFEST URL", "http(s):// or file://");
+        FieldLabel("RELEASES FROM", "github:owner/repo, or a manifest URL (http(s):// or file://)");
         Input("##manifest", m_DraftManifestUrl, sizeof(m_DraftManifestUrl));
         ImGui::Dummy({0, 4});
         FieldLabel("INSTALL ENGINES IN");
@@ -1446,9 +1446,9 @@ namespace Horizon
             {
                 String             body, error;
                 Optional<Manifest> manifest;
-                auto               result = Http::Get(url, body);
-                if (!result.Ok) error = Format("Can't download the manifest: {}", result.Error);
-                else manifest = ParseManifest(body, url, error);
+                auto               result = Http::Get(ReleaseListUrl(url), body);
+                if (!result.Ok) error = ReleaseListError(url, result.Status, result.Error);
+                else manifest = ParseReleaseList(body, url, error);
 
                 std::lock_guard lock(m_FetchMutex);
                 m_Manifest   = Move(manifest);

@@ -36,6 +36,21 @@ import Horizon.Platform;
  *
  * Relative URLs resolve against the manifest's URL, so the same files work
  * from a local dev server, file://, or real hosting.
+ *
+ * The release source can also be a GitHub repository, "github:owner/repo" or
+ * "https://github.com/owner/repo". Its releases come from GitHub's REST API
+ * and are read into the same structures:
+ *
+ *   tag "nightly"         -> channel "nightly"
+ *   other pre-releases    -> channel "preview"
+ *   other releases        -> channel "stable" (drafts are skipped)
+ *   asset vortex-<version>-<os>-<arch>.tar.gz (or .zip)
+ *                         -> an artifact for <os>-<arch>; its "digest"
+ *                            (sha256:...) is what the download is checked
+ *                            against
+ *
+ * The version comes from the asset name, since the nightly's tag isn't one.
+ * Other assets (the launcher itself, manifest.json) are ignored.
  */
 export namespace Horizon
 {
@@ -130,6 +145,14 @@ export namespace Horizon
         return Format("{}{}", base.Substr(0, slash + 1), relative);
     }
 
+    /// Newest first.
+    void SortReleases(Vector<Release>& releases)
+    {
+        Prism::Sort(releases.begin(), releases.end(),
+                    [](const Release& a, const Release& b)
+                    { return CompareVersions(a.Version, b.Version) > 0; });
+    }
+
     Optional<Manifest> ParseManifest(StringView text, StringView manifestUrl, String& error)
     {
         Json::Value root = Json::Parse(text);
@@ -175,9 +198,140 @@ export namespace Horizon
             manifest.Releases.PushBack(Move(release));
         }
 
-        Prism::Sort(manifest.Releases.begin(), manifest.Releases.end(),
-             [](const Release& a, const Release& b)
-             { return CompareVersions(a.Version, b.Version) > 0; });
+        SortReleases(manifest.Releases);
         return manifest;
+    }
+
+    /// "owner/repo" when `source` names a GitHub repository
+    /// ("github:owner/repo", "https://github.com/owner/repo"), else empty.
+    String GitHubRepository(StringView source)
+    {
+        StringView repository;
+        if (source.StartsWith("github:")) repository = source.Substr(7);
+        else if (source.StartsWith("https://github.com/")) repository = source.Substr(19);
+        else return String();
+        while (repository.EndsWith('/')) repository.RemoveSuffix(1);
+        if (repository.EndsWith(".git")) repository.RemoveSuffix(4);
+
+        // Exactly owner/repo: a deeper github.com URL (a release asset, a
+        // manifest.json) is a plain manifest URL.
+        usize slash = repository.Find('/');
+        if (slash == StringView::NPos || slash == 0 || slash + 1 == repository.Size()
+            || repository.Find('/', slash + 1) != StringView::NPos)
+            return String();
+        return String(repository);
+    }
+
+    /// What to download for `source`: GitHub's release list for a
+    /// repository, the source itself for a manifest URL.
+    String ReleaseListUrl(StringView source)
+    {
+        String repository = GitHubRepository(source);
+        if (repository.Empty()) return String(source);
+        return Format("https://api.github.com/repos/{}/releases?per_page=100", repository);
+    }
+
+    /// Why downloading `source`'s release list failed, in words.
+    String ReleaseListError(StringView source, long status, StringView error)
+    {
+        String repository = GitHubRepository(source);
+        if (!repository.Empty())
+        {
+            if (status == 403 || status == 429)
+                return "GitHub's rate limit was reached (60 requests an hour per "
+                       "address without signing in); try again later";
+            if (status == 404)
+                return Format("There's no public GitHub repository '{}'", repository);
+        }
+        return Format("Can't download the release list: {}", error);
+    }
+
+    Optional<Manifest> ParseGitHubReleases(StringView text, String& error)
+    {
+        Json::Value root = Json::Parse(text);
+        if (root.is_object() && root.contains("message"))
+        {
+            error = Format("GitHub: {}", Json::GetString(root, "message"));
+            return NullOpt;
+        }
+        if (root.is_discarded() || !root.is_array())
+        {
+            error = "GitHub's release list isn't valid JSON";
+            return NullOpt;
+        }
+
+        struct ArtifactName
+        {
+            StringView Version;
+            StringView Platform;
+        };
+        // vortex-<version>-<os>-<arch>.tar.gz (or .zip). The version may
+        // itself contain dashes (0.3.0-nightly.202612050003); the platform is
+        // the last two parts.
+        auto parseArtifactName = [](StringView name) -> Optional<ArtifactName>
+        {
+            if (!name.StartsWith("vortex-")) return NullOpt;
+            name.RemovePrefix(7);
+            if (name.EndsWith(".tar.gz")) name.RemoveSuffix(7);
+            else if (name.EndsWith(".zip")) name.RemoveSuffix(4);
+            else return NullOpt;
+
+            usize arch = name.RFind('-');
+            if (arch == StringView::NPos || arch == 0) return NullOpt;
+            usize os = name.RFind('-', arch - 1);
+            if (os == StringView::NPos || os == 0) return NullOpt;
+            return ArtifactName{name.Substr(0, os), name.Substr(os + 1)};
+        };
+
+        Manifest manifest;
+        manifest.Schema = kManifestSchema;
+        for (const auto& entry : root)
+        {
+            if (!entry.is_object() || Json::Get(entry, "draft", false)) continue;
+
+            Release release;
+            String  tag     = Json::GetString(entry, "tag_name");
+            release.Channel = tag == "nightly"                         ? "nightly"
+                            : Json::Get(entry, "prerelease", false) ? "preview"
+                                                                     : "stable";
+            String published = Json::GetString(entry, "published_at");
+            release.Date     = String(published.View().Substr(0, 10));
+            release.Notes    = Json::GetString(entry, "body");
+
+            for (const auto& asset : Json::GetArray(entry, "assets"))
+            {
+                String name   = Json::GetString(asset, "name");
+                auto   parsed = parseArtifactName(name.View());
+                if (!parsed) continue;
+
+                StringView digest = {};
+                String     field  = Json::GetString(asset, "digest");
+                if (field.View().StartsWith("sha256:")) digest = field.View().Substr(7);
+
+                Artifact artifact;
+                artifact.Platform   = String(parsed->Platform);
+                artifact.Url        = Json::GetString(asset, "browser_download_url");
+                artifact.Size       = Json::Get(asset, "size", u64{0});
+                artifact.Sha256     = String(digest);
+                artifact.Executable = parsed->Platform.StartsWith("windows") ? "Nexus.exe"
+                                                                              : "Nexus";
+                release.Version     = String(parsed->Version);
+                release.Artifacts.PushBack(Move(artifact));
+            }
+            if (release.Artifacts.Empty()) continue;
+            release.NexusVersion  = release.Version;
+            release.VortexVersion = release.Version;
+            manifest.Releases.PushBack(Move(release));
+        }
+
+        SortReleases(manifest.Releases);
+        return manifest;
+    }
+
+    /// Parses what ReleaseListUrl(`source`) returned.
+    Optional<Manifest> ParseReleaseList(StringView text, StringView source, String& error)
+    {
+        if (!GitHubRepository(source).Empty()) return ParseGitHubReleases(text, error);
+        return ParseManifest(text, source, error);
     }
 } // namespace Horizon

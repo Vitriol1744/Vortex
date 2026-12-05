@@ -56,17 +56,17 @@ namespace Horizon
             return {};
         }
 
-        Optional<Manifest> Fetch(const String& url)
+        Optional<Manifest> Fetch(const String& source)
         {
             String body, error;
-            auto   result = Http::Get(url, body);
+            auto   result = Http::Get(ReleaseListUrl(source), body);
             if (!result.Ok)
             {
-                std::fprintf(stderr, "horizon: can't download %s: %s\n", url.Raw(),
-                             result.Error.Raw());
+                std::fprintf(stderr, "horizon: %s: %s\n", source.Raw(),
+                             ReleaseListError(source, result.Status, result.Error).Raw());
                 return NullOpt;
             }
-            auto manifest = ParseManifest(body, url, error);
+            auto manifest = ParseReleaseList(body, source, error);
             if (!manifest) std::fprintf(stderr, "horizon: %s\n", error.Raw());
             return manifest;
         }
