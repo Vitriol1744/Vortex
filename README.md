@@ -2,7 +2,10 @@
 
 [![Release](https://github.com/Vitriol1744/Vortex/actions/workflows/release.yml/badge.svg)](https://github.com/Vitriol1744/Vortex/actions/workflows/release.yml)
 
-<img src="./screenshot.png">
+# Screenshot
+More screenshots are in [Meta/screenshots](./Meta/screenshots/).
+<img src="./Meta/screenshots/sponza.png">
+![til](https://raw.githubusercontent.com/Vitriol1744/Vortex/master/Meta/gifs/sponza.gif)
 
 A game engine written in C++23 (named modules) on top of Vulkan, with an
 editor (Nexus), C# scripting and a launcher (Horizon). It's a hobby project:
@@ -54,17 +57,17 @@ git clone --recursive https://github.com/Vitriol1744/Vortex.git
 cd Vortex
 (cd Vortex-Engine/vendor/shaderc && ./utils/git-sync-deps)
 dotnet build Vortex-ScriptCore/Vortex-ScriptCore.csproj
-./build.sh debug -r
+././Meta/build.sh debug -r
 ```
 
-`build.sh` picks the compiler, caches with ccache when it's installed and sizes
+`./Meta/build.sh` picks the compiler, caches with ccache when it's installed and sizes
 the job count by your RAM. A few useful variants:
 
 ```sh
-./build.sh release -t Nexus     # only the editor
-./build.sh release --install    # self-contained editor in dist/Release
-./build.sh web -r               # WebAssembly build, served on :8080
-./build.sh --help
+././Meta/build.sh release -t Nexus     # only the editor
+././Meta/build.sh release --install    # self-contained editor in dist/Release
+././Meta/build.sh web -r               # WebAssembly build, served on :8080
+././Meta/build.sh --help
 ```
 
 Binaries end up in `bin/<Config>/`.
