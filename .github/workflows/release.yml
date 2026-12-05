@@ -126,8 +126,10 @@ jobs:
             esac
             tag="$GITHUB_REF_NAME"
           else
-            git fetch --quiet --tags origin
-            latest=$(git tag -l 'v*' --sort=-v:refname | grep -vF -e - | head -n 1 || true)
+            # ls-remote, not fetch: fetching history would also try to fetch
+            # the submodule commits old commits point at.
+            latest=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||' \
+              | sort -rV | grep -vF -e - | head -n 1 || true)
             if [ -n "$latest" ]; then
               IFS=. read -r major minor _ <<< "${latest#v}"
               base="$major.$((minor + 1)).0"
