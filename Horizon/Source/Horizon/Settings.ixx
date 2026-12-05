@@ -80,7 +80,15 @@ namespace Horizon
         Json::Value root = Json::ReadFile(FilePath());
         if (root.is_discarded() || !root.is_object()) return settings;
 
-        settings.ManifestUrl       = Json::GetString(root, "ManifestUrl", settings.ManifestUrl);
+        // Saved only when it differs from the built-in default, so a new default
+        // (HORIZON_MANIFEST_URL) reaches everyone who never changed it.
+        // Older versions saved it unconditionally as "ManifestUrl"; their
+        // default, the local test server, isn't a choice anyone made.
+        String legacy = Json::GetString(root, "ManifestUrl");
+        if (legacy == "http://localhost:8000/manifest.json") legacy = String();
+        settings.ManifestUrl = Json::GetString(root, "ReleaseSource",
+                                               legacy.Empty() ? settings.ManifestUrl.View()
+                                                              : legacy.View());
         settings.InstallDirectory  = Json::GetPath(root, "InstallDirectory", settings.InstallDirectory);
         settings.ProjectsDirectory = Json::GetPath(root, "ProjectsDirectory", settings.ProjectsDirectory);
         settings.DefaultEngine     = Json::GetString(root, "DefaultEngine");
@@ -108,7 +116,8 @@ namespace Horizon
     {
         using Json::From;
         Json::Value root;
-        root["ManifestUrl"]       = From(ManifestUrl);
+        if (ManifestUrl.View() != StringView(HORIZON_MANIFEST_URL))
+            root["ReleaseSource"] = From(ManifestUrl);
         root["InstallDirectory"]  = From(InstallDirectory.StrView());
         root["ProjectsDirectory"] = From(ProjectsDirectory.StrView());
         root["DefaultEngine"]     = From(DefaultEngine);
