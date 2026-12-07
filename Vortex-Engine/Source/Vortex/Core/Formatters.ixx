@@ -116,17 +116,4 @@ namespace Prism
         int                               m_Precision = -1;
         bool                              m_Upper     = false;
     };
-
-    template <>
-    struct Formatter<float, char> : FloatFormatter<float>
-    {
-    };
-    template <>
-    struct Formatter<double, char> : FloatFormatter<double>
-    {
-    };
-    template <>
-    struct Formatter<long double, char> : FloatFormatter<long double>
-    {
-    };
 } // namespace Prism

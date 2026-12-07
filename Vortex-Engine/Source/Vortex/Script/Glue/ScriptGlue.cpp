@@ -7,6 +7,7 @@
 #include <vector>
 #include <memory>
 #include <filesystem>
+#include <ranges>
 
 #include <Coral/Array.hpp>
 #include <Coral/Attribute.hpp>

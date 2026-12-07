@@ -6,11 +6,14 @@
  */
 #pragma once
 
-#include <Vortex/Serialization/Archive.hpp>
-
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <sstream>
+
+import Prism.Containers.Array;
+
+#include <Vortex/Serialization/Archive.hpp>
+#include <Vortex/Filesystem/Filesystem.hpp>
 
 namespace Vortex
 {

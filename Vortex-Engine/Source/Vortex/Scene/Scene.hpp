@@ -6,8 +6,12 @@
  */
 #pragma once
 
+#include <entt/entt.hpp>
+#include <nlohmann/json.hpp>
+
 import Prism.Containers.Vector;
 import Prism.Utility.Path;
+
 #include <Vortex/Core/Export.hpp>
 #include <Vortex/Core/Math/Matrix.hpp>
 #include <Vortex/Core/Math/Quaternion.hpp>
@@ -17,9 +21,6 @@ import Prism.Utility.Path;
 #include <Vortex/Scene/Camera.hpp>
 #include <Vortex/Scene/Export.hpp>
 #include <Vortex/Serialization/Archive.hpp>
-
-#include <entt/entt.hpp>
-#include <nlohmann/json.hpp>
 
 namespace Vortex
 {

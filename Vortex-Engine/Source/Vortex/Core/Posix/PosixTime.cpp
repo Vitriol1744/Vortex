@@ -6,6 +6,7 @@
  */
 #include <Vortex/Core/Time.hpp>
 
+#include <wchar.h>
 #include <unistd.h>
 
 namespace Vortex

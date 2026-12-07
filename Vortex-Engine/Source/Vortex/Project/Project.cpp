@@ -4,12 +4,14 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include <fstream>
+#include <ranges>
+#include <nlohmann/json.hpp>
+
 import Prism.Containers.Array;
 #include <Vortex/Filesystem/Filesystem.hpp>
 #include <Vortex/Project/Project.hpp>
 #include <Vortex/Serialization/JsonArchive.hpp>
-
-#include <fstream>
 
 namespace Vortex
 {

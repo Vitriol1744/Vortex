@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include <cstdio>
+
 import Prism.Core.Version;
 import Prism.String.String;
 import Prism.Utility.Path;

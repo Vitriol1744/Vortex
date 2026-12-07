@@ -351,7 +351,7 @@ namespace Vortex::SceneRenderer
         s_Frames.Resize(Renderer::Device().FramesInFlight());
         // Baked now: GPU bakes run at load time or between frames
         // (Update()), never inside a frame.
-        Environment::BRDFLut();
+        IgnoreUnused(Environment::BRDFLut());
         // No sky until a scene asks for one (SkyComponent): decoding an HDR
         // takes seconds, and 2D or indoor scenes don't want it.
         s_FlatEnvironment = Environment::Uniform(0.3f, 0.3f, 0.35f);

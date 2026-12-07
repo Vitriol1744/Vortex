@@ -4,6 +4,8 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include <ranges>
+
 #include <Vortex/Core/Profiler.hpp>
 #include <Vortex/Filesystem/Filesystem.hpp>
 #include <Vortex/Scene/Actor.hpp>

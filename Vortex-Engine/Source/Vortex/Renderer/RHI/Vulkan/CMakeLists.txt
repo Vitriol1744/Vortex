@@ -49,6 +49,6 @@ if(NOT ANDROID)
 endif()
 
 # GPU zones (Tracy's Vulkan timestamps) when profiling is built in.
-if(TARGET Tracy::TracyClient)
+if(TARGET Tracy::TracyClient AND NOT ANDROID)
   target_link_libraries(Vortex-Vulkan PRIVATE Tracy::TracyClient)
 endif()

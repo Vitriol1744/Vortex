@@ -16,8 +16,6 @@ import Prism.Utility.Math;
 #include <Vortex/Utility/Image.hpp>
 #include <Vortex/Utility/ZLib.hpp>
 
-#include <fmt/format.h>
-
 namespace Vortex::PNG
 {
     constexpr usize ToChunkType(const char type[4])

@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.v1tr10l7.vortex"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 34
         versionCode = 1
         versionName = "0.1"
@@ -58,7 +58,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("../../CMakeLists.txt")
-            version = "3.25.0+"
+            version = "3.28.0+"
         }
     }
 

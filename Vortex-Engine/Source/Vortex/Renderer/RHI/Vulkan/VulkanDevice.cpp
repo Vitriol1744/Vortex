@@ -217,8 +217,10 @@ namespace Vortex::Vulkan
         vk::CommandBuffer buffer     = VK_NULL_HANDLE;
         VkCall(m_Device.allocateCommandBuffers(&allocInfo, &buffer));
 
+#ifndef VT_PLATFORM_ANDROID
         m_TracyContext = tracy::CreateVkContext(m_Physical, m_Device, m_GraphicsQueue,
                                                 buffer, nullptr, nullptr);
+#endif
         m_Device.waitIdle();
         m_Device.destroyCommandPool(pool);
 #endif

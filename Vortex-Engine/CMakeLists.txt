@@ -142,9 +142,11 @@ message(STATUS "Profiler: Tracy ${VT_ENABLE_PROFILING}")
 # ------------------------------------------------------------------------------
 # Compiler Options & Precompiled Headers
 # ------------------------------------------------------------------------------
+if (NOT ANDROID)
 target_precompile_headers(${PROJECT_NAME} PUBLIC
     "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/Source/vtpch.hpp>"
 )
+endif ()
 
 target_compile_options(${PROJECT_NAME} PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:

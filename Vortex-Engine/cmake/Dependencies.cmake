@@ -38,6 +38,10 @@ if(EMSCRIPTEN)
   set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
 endif()
 
+if (ANDROID)
+    set(CMAKE_HAVE_LIBC_PTHREAD 1 CACHE INTERNAL "")
+endif ()
+
 # The Tracy client is always linked; VT_ENABLE_PROFILING (top-level
 # CMakeLists) decides whether its macros do anything.
 set(TRACY_ENABLE ${VT_ENABLE_PROFILING} CACHE BOOL "" FORCE)
@@ -110,35 +114,39 @@ option(VT_OPTIMIZE_THIRD_PARTY
 # a subproject (EXCLUDE_FROM_ALL) and gathers the libraries in `physx_lib`.
 # On the web PhysX goes through its Linux CMake path (it has no Emscripten
 # platform); -msimd128 lets its SSE2 intrinsics map onto wasm SIMD.
-if (NOT ANDROID)
-  if (EMSCRIPTEN)
+if (EMSCRIPTEN OR ANDROID)
     set(TARGET_BUILD_PLATFORM "linux" CACHE INTERNAL "Target build platform")
-  endif ()
-  set(PX_GENERATE_GPU_PROJECTS OFF CACHE BOOL "" FORCE)
-  set(PX_GENERATE_GPU_PROJECTS_ONLY OFF CACHE BOOL "" FORCE)
-  set(PX_GENERATE_STATIC_LIBRARIES ON CACHE BOOL "" FORCE)
-  set(PX_BUILDSNIPPETS OFF CACHE BOOL "" FORCE)
-  set(PX_BUILDPVDRUNTIME OFF CACHE BOOL "" FORCE)
-  add_subdirectory(vendor/PhysX/physx)
-  # PhysX builds with -Werror -Weverything, which newer compilers trip over;
-  # target options come last on the command line, so these win.
-  foreach(_px_lib IN ITEMS PhysX PhysXCommon PhysXFoundation PhysXExtensions
-          PhysXPvdSDK PhysXCooking PhysXCharacterKinematic PhysXVehicle
-          LowLevel LowLevelAABB LowLevelDynamics SceneQuery SimulationController
-          PhysXTask FastXml)
-    if (TARGET ${_px_lib})
-      target_compile_options(${_px_lib} PRIVATE -w -Wno-error)
-      if (EMSCRIPTEN)
-        target_compile_options(${_px_lib} PRIVATE -msimd128 -msse2)
-      endif()
-      if (VT_OPTIMIZE_THIRD_PARTY)
-        # Unoptimised PhysX is ~10x slower; nobody steps through its solver.
-        # Comes after the -O0 of the Debug config, so it wins.
-        target_compile_options(${_px_lib} PRIVATE -O2 -g1)
-      endif()
-    endif()
-  endforeach()
 endif ()
+set(PX_GENERATE_GPU_PROJECTS OFF CACHE BOOL "" FORCE)
+set(PX_GENERATE_GPU_PROJECTS_ONLY OFF CACHE BOOL "" FORCE)
+set(PX_GENERATE_STATIC_LIBRARIES ON CACHE BOOL "" FORCE)
+set(PX_BUILDSNIPPETS OFF CACHE BOOL "" FORCE)
+set(PX_BUILDPVDRUNTIME OFF CACHE BOOL "" FORCE)
+add_subdirectory(vendor/PhysX/physx)
+if (ANDROID)
+    set (_px_shims ${CMAKE_CURRENT_SOURCE_DIR}/cmake/android-shims)
+    target_include_directories (PhysXFoundation BEFORE PRIVATE ${_px_shims})
+    target_compile_options (PhysXFoundation PRIVATE -include ${_px_shims}/physx_bionic_compat.h)
+endif ()
+
+# PhysX builds with -Werror -Weverything, which newer compilers trip over;
+# target options come last on the command line, so these win.
+foreach(_px_lib IN ITEMS PhysX PhysXCommon PhysXFoundation PhysXExtensions
+      PhysXPvdSDK PhysXCooking PhysXCharacterKinematic PhysXVehicle
+      LowLevel LowLevelAABB LowLevelDynamics SceneQuery SimulationController
+      PhysXTask FastXml)
+if (TARGET ${_px_lib})
+  target_compile_options(${_px_lib} PRIVATE -w -Wno-error)
+  if (EMSCRIPTEN)
+    target_compile_options(${_px_lib} PRIVATE -msimd128 -msse2)
+  endif()
+  if (VT_OPTIMIZE_THIRD_PARTY)
+    # Unoptimised PhysX is ~10x slower; nobody steps through its solver.
+    # Comes after the -O0 of the Debug config, so it wins.
+    target_compile_options(${_px_lib} PRIVATE -O2 -g1)
+  endif()
+endif()
+endforeach()
 
 # ImGui runs every frame and is never debugged; optimise it in Debug too.
 if (VT_OPTIMIZE_THIRD_PARTY)

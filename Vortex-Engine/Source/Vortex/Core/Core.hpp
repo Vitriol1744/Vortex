@@ -6,6 +6,11 @@
  */
 #pragma once
 
+#include <cstdlib>
+#include <memory>
+#include <iterator>
+#include <ranges>
+
 import Prism.Core.NonCopyable;
 import Prism.Core.Version;
 import Prism.Debug.SourceLocation;
@@ -16,9 +21,6 @@ import Prism.Memory.Scope;
 #include <Vortex/Core/Log/Log.hpp>
 #include <Vortex/Core/Platform.hpp>
 #include <Vortex/Core/Types.hpp>
-
-#include <cstdlib>
-#include <memory>
 
 #define VtUnused(x) ((void)(x))
 #define VtTodo()                                                               \
