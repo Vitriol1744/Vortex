@@ -34,6 +34,9 @@
 # with (clang, CMake 4, system fmt, .NET 10). The binaries therefore need a
 # glibc at least as new as Arch's.
 #
+# A separate windows job only checks that Nexus and Horizon build with MSVC;
+# it publishes nothing.
+#
 # Run it locally with act (https://github.com/nektos/act); the publish step is
 # skipped there, the tarballs land in --artifact-server-path instead:
 #
@@ -234,3 +237,61 @@ jobs:
               --generate-notes \
               --notes "$howto"
           fi
+
+  # Build check only: compiles Nexus and Horizon with MSVC on Windows and
+  # publishes nothing. It runs beside the linux job, so a Windows failure
+  # marks the run red but doesn't hold back the Linux release.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # Before checkout: keep LF line endings (build.sh, generated sources)
+      # and allow paths past MAX_PATH in the deeper vendor trees.
+      - name: Configure git
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      # Same as the linux job; see there.
+      - name: Fetch submodules
+        run: |
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+          skip='directxshadercompiler|openal-soft|SPIRV-Reflect|reflect-cpp|magic_enum'
+          paths=$(git config --file .gitmodules --get-regexp '\.path$' | awk '{print $2}' | grep -Ev "$skip")
+          git submodule update --init --depth 1 --jobs 8 -- $paths
+          (cd Vortex-Engine/vendor/shaderc && python utils/git-sync-deps)
+
+      # What the Arch packages provide on Linux. vcpkg comes with the runner.
+      - name: Install dependencies (vcpkg)
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install --triplet x64-windows `
+            fmt curl zlib vulkan-headers vulkan-loader pkgconf
+
+      # cl.exe, link.exe and the Windows SDK on PATH, for Ninja.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $vcpkg = $env:VCPKG_INSTALLATION_ROOT -replace '\\', '/'
+          cmake -S . -B build-windows -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+            "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            "-DPKG_CONFIG_EXECUTABLE=$vcpkg/installed/x64-windows/tools/pkgconf/pkgconf.exe" `
+            -DVT_RELEASE_LOGGING=ON
+
+      - name: Build Nexus and Horizon
+        shell: pwsh
+        run: cmake --build build-windows --target Nexus Horizon
