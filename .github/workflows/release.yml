@@ -275,10 +275,23 @@ jobs:
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install --triplet x64-windows `
             fmt curl zlib vulkan-headers vulkan-loader pkgconf
 
-      # cl.exe, link.exe and the Windows SDK on PATH, for Ninja.
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
+      # cl.exe, link.exe and the Windows SDK on PATH, for Ninja: runs the
+      # installed Visual Studio's vcvars64.bat and keeps its environment for
+      # the later steps. (A script rather than ilammy/msvc-dev-cmd, which the
+      # repository's action policy doesn't allow.)
+      - name: Set up MSVC
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the C++ tools found" }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "`"$vcvars`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              Add-Content -Path $env:GITHUB_ENV -Encoding utf8 -Value "$($matches[1])=$($matches[2])"
+            }
+          }
 
       - name: Configure
         shell: pwsh
