@@ -31,6 +31,7 @@ set(SOURCES
     Source/Nexus/UI/WindowManager.cpp
     Source/Nexus/UI/Modals/NewProjectModal.cpp
     Source/Nexus/UI/Overlays/SettingsOverlay.cpp
+    Source/Nexus/UI/Windows/BlueprintEditorWindow.cpp
     Source/Nexus/UI/Windows/ConsoleWindow.cpp
     Source/Nexus/UI/Windows/ContentBrowserWindow.cpp
     Source/Nexus/UI/Windows/GameViewportWindow.cpp
@@ -45,12 +46,12 @@ target_sources(${PROJECT_NAME} PRIVATE FILE_SET CXX_MODULES FILES
     Source/Nexus/TestScenes.ixx
     Source/Nexus/UI/EditorWindow.ixx
     Source/Nexus/UI/Inspector.ixx
+    Source/Nexus/UI/Windows/BlueprintEditorWindow.ixx
     Source/Nexus/UI/Windows/GameViewportWindow.ixx
 )
 target_include_directories(${PROJECT_NAME} PRIVATE Source)
 # Vortex-Engine brings every engine module (and Prism, through Vortex-Core).
-target_link_libraries(${PROJECT_NAME} PRIVATE Vortex-Engine)
-target_compile_options(${PROJECT_NAME} PRIVATE -Wno-nontrivial-memcall)
+target_link_libraries(${PROJECT_NAME} PRIVATE Vortex-Engine Vortex-Warnings imgui-node-editor)
 
 # ------------------------------------------------------------------------------
 # Web: Nexus.html/.js/.wasm plus Nexus.data, the files Nexus reads relative to

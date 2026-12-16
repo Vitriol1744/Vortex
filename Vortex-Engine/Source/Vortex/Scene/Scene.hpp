@@ -25,14 +25,13 @@ import Prism.Utility.Path;
 namespace Vortex
 {
     class PhysicsScene;
+    // Defined in Vortex.Scene.SceneSystem (attached to the global module).
+    class SceneSystem;
 
     class VT_SCENE_API Scene : public RefCounted<Scene>
     {
       public:
-        explicit inline Scene(StringView name = "Unnamed"_sv)
-            : m_Name(name)
-        {
-        }
+        explicit Scene(StringView name = "Unnamed"_sv);
         ~Scene();
 
         Scene(const Scene&)            = delete;
@@ -120,11 +119,17 @@ namespace Vortex
         inline entt::registry&       Registry() { return m_Registry; }
         inline const entt::registry& Registry() const { return m_Registry; }
 
+        SceneSystem* FindSystem(StringView name);
+        template <typename T>
+        T* FindSystem() { return static_cast<T*>(FindSystem(T::StaticName)); }
+
         void                         Serialize(ArchiveWriter& writer) const;
         bool                         Deserialize(ArchiveReader& reader);
 
         inline static ::Ref<Scene>   Active() { return s_Active; }
         inline static void SwitchTo(::Ref<Scene> scene) { s_Active = scene; }
+
+        inline static usize PlayingCount() { return s_PlayingCount; }
 
       private:
         String                     m_Name       = "Unnamed";
@@ -134,9 +139,21 @@ namespace Vortex
         bool                       m_ScriptsRunning = false;
         Vector<SubmittedQuad>      m_SubmittedQuads;
 
+        struct ActiveSystem
+        {
+            String Name{};
+            Scope<SceneSystem> System;
+        };
+        Vector<ActiveSystem> m_Systems;
+        bool m_IsPlaying = false;
+
+        void                       StartSystems();
         void                       StartPhysics();
+
+        void                       StopSystems();
         void                       StopPhysics();
 
         inline static ::Ref<Scene> s_Active = nullptr;
+        inline static usize   s_PlayingCount = 0;
     };
 }; // namespace Vortex

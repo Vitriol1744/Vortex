@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <variant>
 
 import Nexus.Inspector;
 import Prism.Containers.Vector;
@@ -29,6 +30,9 @@ import Prism.Utility.Optional;
 import Prism.Utility.Path;
 import Vortex.Renderer;
 import Vortex.Renderer.Material;
+import Vortex.Reflection.Reflection;
+import Vortex.Reflection.ScriptClass;
+import Vortex.Script.ScriptFieldValue;
 
 namespace Vortex::Editor::Inspector
 {
@@ -305,66 +309,64 @@ namespace Vortex::Editor::Inspector
             return {};
         }
 
-        bool IsOverridable(ScriptFieldType type) { return type != ScriptFieldType::eNone; }
-
         /// The value widget of one field. Returns true when edited.
-        bool FieldWidget(const char* id, ScriptFieldType type, u8* data, String& text)
+        bool FieldWidget(const char* id, ScriptValue& value)
         {
-            switch (type)
+            switch (KindOf(value))
             {
-                case ScriptFieldType::eBool:
-                {
-                    i32  value   = 0;
-                    std::memcpy(&value, data, sizeof(value));
-                    bool checked = value != 0;
-                    if (!ImGui::Checkbox(id, &checked)) return false;
-                    value = checked ? 1 : 0;
-                    std::memcpy(data, &value, sizeof(value));
-                    return true;
-                }
-                case ScriptFieldType::eInt32:
-                    return ImGui::DragScalar(id, ImGuiDataType_S32, data, 0.2f);
-                case ScriptFieldType::eUInt32:
-                    return ImGui::DragScalar(id, ImGuiDataType_U32, data, 0.2f);
-                case ScriptFieldType::eInt64:
-                    return ImGui::DragScalar(id, ImGuiDataType_S64, data, 0.2f);
-                case ScriptFieldType::eFloat:
-                    return ImGui::DragScalar(id, ImGuiDataType_Float, data, 0.05f, nullptr,
-                                             nullptr, "%.3f");
-                case ScriptFieldType::eDouble:
-                    return ImGui::DragScalar(id, ImGuiDataType_Double, data, 0.05f, nullptr,
-                                             nullptr, "%.4f");
-                case ScriptFieldType::eVector2:
-                    return ImGui::DragScalarN(id, ImGuiDataType_Float, data, 2, 0.05f,
+                case ValueKind::eBool: return ImGui::Checkbox(id, &std::get<bool>(value));
+                case ValueKind::eInt32:
+                    return ImGui::DragScalar(id, ImGuiDataType_S32, &std::get<i32>(value), 0.2f);
+                case ValueKind::eUInt32:
+                    return ImGui::DragScalar(id, ImGuiDataType_U32, &std::get<u32>(value), 0.2f);
+                case ValueKind::eInt64:
+                    return ImGui::DragScalar(id, ImGuiDataType_S64, &std::get<i64>(value), 0.2f);
+                case ValueKind::eFloat:
+                    return ImGui::DragScalar(id, ImGuiDataType_Float, &std::get<f32>(value),
+                                             0.05f, nullptr, nullptr, "%.3f");
+                case ValueKind::eDouble:
+                    return ImGui::DragScalar(id, ImGuiDataType_Double, &std::get<f64>(value),
+                                             0.05f, nullptr, nullptr, "%.4f");
+                case ValueKind::eVec2:
+                    return ImGui::DragScalarN(id, ImGuiDataType_Float,
+                                              &std::get<Math::Vec2>(value).x, 2, 0.05f,
                                               nullptr, nullptr, "%.3f");
-                case ScriptFieldType::eVector3:
-                    return ImGui::DragScalarN(id, ImGuiDataType_Float, data, 3, 0.05f,
+                case ValueKind::eVec3:
+                    return ImGui::DragScalarN(id, ImGuiDataType_Float,
+                                              &std::get<Math::Vec3>(value).x, 3, 0.05f,
                                               nullptr, nullptr, "%.3f");
-                case ScriptFieldType::eVector4:
-                    return ImGui::DragScalarN(id, ImGuiDataType_Float, data, 4, 0.05f,
+                case ValueKind::eVec4:
+                    return ImGui::DragScalarN(id, ImGuiDataType_Float,
+                                              &std::get<Math::Vec4>(value).x, 4, 0.05f,
                                               nullptr, nullptr, "%.3f");
-                case ScriptFieldType::eString: return UI::InputText(id, text);
+                case ValueKind::eString: return UI::InputText(id, std::get<String>(value));
                 default: return false;
             }
         }
 
         /// Short type name for display ("float", "Vector3"...).
-        const char* FieldTypeLabel(const ScriptFieldInfo& field)
+        const char* FieldTypeLabel(const FieldInfo& field)
         {
-            switch (field.Type)
+            switch (field.Kind)
             {
-                case ScriptFieldType::eBool: return "bool";
-                case ScriptFieldType::eInt32: return "int";
-                case ScriptFieldType::eUInt32: return "uint";
-                case ScriptFieldType::eInt64: return "long";
-                case ScriptFieldType::eFloat: return "float";
-                case ScriptFieldType::eDouble: return "double";
-                case ScriptFieldType::eVector2: return "Vector2";
-                case ScriptFieldType::eVector3: return "Vector3";
-                case ScriptFieldType::eVector4: return "Vector4";
-                case ScriptFieldType::eString: return "string";
+                case ValueKind::eBool: return "bool";
+                case ValueKind::eInt32: return "int";
+                case ValueKind::eUInt32: return "uint";
+                case ValueKind::eInt64: return "long";
+                case ValueKind::eFloat: return "float";
+                case ValueKind::eDouble: return "double";
+                case ValueKind::eVec2: return "Vector2";
+                case ValueKind::eVec3: return "Vector3";
+                case ValueKind::eVec4: return "Vector4";
+                case ValueKind::eString: return "string";
                 default: return field.TypeName.Raw();
             }
+        }
+
+        /// Whether a saved edit still fits `field` (same name and kind).
+        bool EditMatches(const FieldInfo& field, const ScriptFieldValue& saved)
+        {
+            return field.Name == saved.Name && KindOf(ToScriptValue(saved)) == field.Kind;
         }
 
         /// "MoveSpeed" -> "Move Speed", "m_Health" -> "Health".
@@ -489,7 +491,7 @@ namespace Vortex::Editor::Inspector
                 Prop(NiceName(field.Name).Raw(), tooltip,
                      edited ? kAccent : ImVec4{0, 0, 0, 0});
 
-                if (!IsOverridable(field.Type))
+                if (!IsStorableKind(field.Kind))
                 {
                     ImGui::TextDisabled("%s (not editable)", field.TypeName.Raw());
                     ImGui::TableSetColumnIndex(2);
@@ -497,38 +499,28 @@ namespace Vortex::Editor::Inspector
                     continue;
                 }
 
-                alignas(8) u8 value[16]{};
-                String        text;
-                if (live)
-                {
-                    if (!ScriptEngine::GetInstanceField(entityID, field, value, &text))
-                        std::memcpy(value, field.Default, sizeof(value));
-                }
-                else if (edited)
-                {
-                    std::memcpy(value, edited->Data, sizeof(value));
-                    text = edited->Text;
-                }
-                else
-                {
-                    std::memcpy(value, field.Default, sizeof(value));
-                    text = field.DefaultText;
-                }
+                // An edit saved for another type (the field was retyped)
+                // shows the default until it is edited again.
+                if (edited && !EditMatches(field, *edited)) edited = nullptr;
 
-                if (FieldWidget("##value", field.Type, value, text))
+                ScriptValue value = field.Default;
+                if (live) ScriptEngine::GetInstanceField(entityID, field, value);
+                else if (edited) value = ToScriptValue(*edited);
+
+                if (FieldWidget("##value", value))
                 {
-                    if (live) ScriptEngine::SetInstanceField(entityID, field, value, text);
+                    if (live) ScriptEngine::SetInstanceField(entityID, field, value);
                     else
                     {
                         if (!edited)
                         {
+                            // Replaces a stale edit of the same name, if any.
+                            script.ResetField(field.Name);
                             ScriptFieldValue& added = script.Fields.EmplaceBack();
                             added.Name = field.Name;
-                            added.Type = field.Type;
                             edited     = &added;
                         }
-                        std::memcpy(edited->Data, value, sizeof(value));
-                        edited->Text = text;
+                        FromScriptValue(value, *edited);
                     }
                 }
 
@@ -549,7 +541,7 @@ namespace Vortex::Editor::Inspector
             {
                 bool found = false;
                 for (const auto& field : info.Fields)
-                    found = found || (field.Name == value.Name && field.Type == value.Type);
+                    found = found || EditMatches(field, value);
                 if (!found) ++stale;
             }
             if (stale && !live)
@@ -563,9 +555,7 @@ namespace Vortex::Editor::Inspector
                     {
                         bool found = false;
                         for (const auto& field : info.Fields)
-                            found = found
-                                 || (field.Name == script.Fields[i].Name
-                                     && field.Type == script.Fields[i].Type);
+                            found = found || EditMatches(field, script.Fields[i]);
                         if (found) ++i;
                         else script.Fields.Erase(script.Fields.begin() + i);
                     }

@@ -11,8 +11,10 @@ set (SOURCES
   Actor.cpp
   Camera.cpp
   FirstPerson.cpp
+  Prefab.cpp
   Scene.cpp
   SceneRenderer.cpp
+  SceneSystem.cpp
 )
 
 vt_add_module(${MODULE_NAME}
@@ -23,12 +25,16 @@ vt_add_module(${MODULE_NAME}
       Vortex-Filesystem
       Vortex-Physics
       Vortex-Renderer
-      Vortex-Script
       nlohmann_json::nlohmann_json
     DEFINITIONS_PUBLIC
       GLM_FORCE_RADIANS
       GLM_FORCE_DEPTH_ZERO_TO_ONE
       GLM_ENABLE_EXPERIMENTAL
+)
+
+target_sources(Vortex-Scene PUBLIC FILE_SET CXX_MODULES FILES
+    SceneSystem.ixx
+    Prefab.ixx
 )
 
 # SYSTEM: entt's own warnings (e.g. the deprecated `operator"" _hs` spelling)

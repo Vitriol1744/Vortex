@@ -67,6 +67,8 @@ option(VT_ENABLE_PROFILING "Build with the Tracy profiler client" ${VT_PROFILING
 # and Vulkan error checks (shipped games). Builds handed out for testing, like
 # the nightly editor, keep them: they're defined VT_RELEASE instead.
 option(VT_RELEASE_LOGGING "Keep logging and Vulkan error checks in Release/MinSizeRel" OFF)
+option(VT_ENABLE_WARNINGS "Build Vortex's own target with -Wall -Wextra" ON)
+option(VT_WARNINGS_AS_ERRORS "Treat warnings as errors in Vortex's own targets" OFF)
 
 # ------------------------------------------------------------------------------
 # Global Platform Detection
@@ -100,6 +102,36 @@ target_compile_definitions(Vortex-Config INTERFACE
     GLM_FORCE_RADIANS
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_ENABLE_EXPERIMENTAL
+)
+
+# Warning flags for Vortex's own targets only. Linked PRIVATE, so they never
+# reach dependencies or games that link to the engine.
+add_library (Vortex-Warnings INTERFACE)
+target_compile_options(Vortex-Warnings INTERFACE
+    $<$<CXX_COMPILER_ID:MSVC>:
+        $<$<BOOL:${VT_ENABLE_WARNINGS}>:/W4>
+        $<$<BOOL:${VT_WARNINGS_AS_ERRORS}>:/WX>>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:
+        # Always fatal, whatever the options say: these are real bugs.
+        -Werror=return-type
+        $<$<BOOL:${VT_ENABLE_WARNINGS}>:
+            -Wall
+            -Wextra
+            -Wno-nontrivial-memcall
+            -Wno-uninitialized-const-pointer
+            -Wno-nullability-completeness
+            -Wno-nullability-extension
+            -Wno-unknown-warning-option
+            -Wno-unused-variable
+            -Wno-unused-parameter
+            -Wno-unused-function
+            -Wno-missing-field-initializers
+            -Wno-nested-anon-types
+            -Wno-builtin-macro-redefined
+            -Wno-unused-command-line-argument
+            -Wno-deprecated-literal-operator
+            -Wno-variadic-macros>
+        $<$<BOOL:${VT_WARNINGS_AS_ERRORS}>:-Werror>>
 )
 
 # ------------------------------------------------------------------------------

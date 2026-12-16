@@ -39,10 +39,10 @@ target_include_directories(${PROJECT_NAME} PRIVATE Source)
 # engine is linked because Application lives in the static Vortex-Engine.
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Vortex-Engine
+    Vortex-Warnings
     nlohmann_json::nlohmann_json
     CURL::libcurl
 )
-target_compile_options(${PROJECT_NAME} PRIVATE -Wno-nontrivial-memcall)
 
 # Where Horizon looks for releases until its settings say otherwise: the
 # GitHub releases of this repository (the nightly and every tagged version,

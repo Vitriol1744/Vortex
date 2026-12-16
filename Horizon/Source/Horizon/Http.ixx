@@ -21,6 +21,7 @@ export import Prism.Utility.Delegate;
 import Prism.String.Formatter;
 import Horizon.Platform;
 
+//TODO(v1tr10l7): move to Vortex/Network
 export namespace Horizon::Http
 {
     struct Result
@@ -84,12 +85,12 @@ namespace Horizon::Http
             return result;
         }
 
-        size_t AppendToString(char* data, size_t size, size_t count, void* user)
+        usize AppendToString(char* data, usize size, usize count, void* user)
         {
             *static_cast<String*>(user) += StringView(data, size * count);
             return size * count;
         }
-        size_t WriteToFile(char* data, size_t size, size_t count, void* user)
+        usize WriteToFile(char* data, usize size, usize count, void* user)
         {
             return std::fwrite(data, size, count, static_cast<std::FILE*>(user)) * size;
         }

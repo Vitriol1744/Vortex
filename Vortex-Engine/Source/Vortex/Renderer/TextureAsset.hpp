@@ -22,6 +22,8 @@ namespace Vortex
         explicit TextureAsset(PathView filePath);
         virtual ~TextureAsset() = default;
 
+        virtual enum AssetType AssetType() const override { return AssetType::eTexture2D; }
+
         inline PathView            FilePath() const { return m_FilePath; }
         inline ::Ref<RHI::Texture> Texture() const { return m_Texture; }
 

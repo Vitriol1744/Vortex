@@ -138,7 +138,7 @@ namespace Vortex
 
 			set
 			{
-				unsafe { Native.TransformComponent_SetRotation(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetRotation(Actor.ID, value); }
 			}
 		}
 
@@ -153,7 +153,7 @@ namespace Vortex
 
 			set
 			{
-				unsafe { Native.TransformComponent_SetRotationQuat(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetRotationQuat(Actor.ID, value); }
 			}
 		}
 
@@ -168,7 +168,7 @@ namespace Vortex
 
 			set
 			{
-				unsafe { Native.TransformComponent_SetScale(Actor.ID, &value); }
+				unsafe { Native.TransformComponent_SetScale(Actor.ID, value); }
 			}
 		}
 
@@ -189,7 +189,7 @@ namespace Vortex
 
 		public void SetRotation(Quaternion rotation)
 		{
-			unsafe { Native.TransformComponent_SetRotationQuat(Actor.ID, &rotation); }
+			unsafe { Native.TransformComponent_SetRotationQuat(Actor.ID, rotation); }
 		}
 	}
 }

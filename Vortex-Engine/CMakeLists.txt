@@ -148,28 +148,7 @@ target_precompile_headers(${PROJECT_NAME} PUBLIC
 )
 endif ()
 
-target_compile_options(${PROJECT_NAME} PRIVATE
-    $<$<CXX_COMPILER_ID:MSVC>:
-        /W4>
-    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:
-        -Wall
-        -Wextra
-        -Werror
-        -Wno-nullability-extension
-        -Wno-nontrivial-memcall
-        -Wno-uninitialized-const-pointer
-        -Wno-nullability-completeness
-        -Wno-unknown-warning-option
-        -Wno-unused-variable
-        -Wno-unused-parameter
-        -Wno-unused-function
-        -Wno-missing-field-initializers
-        -Wno-nested-anon-types
-        -Wno-builtin-macro-redefined
-        -Wno-unused-command-line-argument
-        -Wno-deprecated-literal-operator
-        -Wno-variadic-macros>
-)
+target_link_libraries(${PROJECT_NAME} PRIVATE $<BUILD_INTERFACE:Vortex-Warnings>)
 
 # Emscripten only ships libc++.
 if(NOT ANDROID AND NOT EMSCRIPTEN AND (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "GCC"))

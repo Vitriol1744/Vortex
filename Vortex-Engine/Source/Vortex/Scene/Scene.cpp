@@ -12,7 +12,6 @@
 #include <Vortex/Scene/Components.hpp>
 #include <Vortex/Scene/FirstPerson.hpp>
 #include <Vortex/Scene/Scene.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 #include <Vortex/Serialization/JsonArchive.hpp>
 
 #include <glm/glm.hpp>
@@ -25,10 +24,16 @@
 import Prism.Algorithm.Sort;
 import Prism.Containers.UnorderedMap;
 import Vortex.Physics;
+import Vortex.Scene.SceneSystem;
 
 
 namespace Vortex
 {
+    Scene::Scene(StringView name)
+            : m_Name(name)
+    {
+    }
+
     Actor Scene::AddActor()
     {
         Actor actor = Actor(m_Registry.create(), *this);
@@ -140,55 +145,30 @@ namespace Vortex
 
     Scene::~Scene()
     {
-        if (m_ScriptsRunning) ScriptEngine::ClearScriptInstances();
+        StopSystems();
         StopPhysics();
-    }
-
-    void Scene::StartPhysics()
-    {
-        StopPhysics();
-        if (!PhysicsEngine::IsInitialized()) return;
-        m_Physics = new PhysicsScene(*this);
-    }
-
-    void Scene::StopPhysics()
-    {
-        delete m_Physics;
-        m_Physics = nullptr;
     }
 
     void Scene::OnSimulationStart() { StartPhysics(); }
 
-    void Scene::OnRuntimeStop()
-    {
-        m_SubmittedQuads.Clear();
-        FirstPerson::Stop(*this);
-        if (m_ScriptsRunning) ScriptEngine::ClearScriptInstances();
-        m_ScriptsRunning = false;
-        StopPhysics();
-    }
 
     void Scene::OnRuntimeStart()
     {
         // Bodies exist before scripts' OnCreate, so they can push them.
+        if (m_IsPlaying) OnRuntimeStop();
+
+        StartSystems();
         StartPhysics();
-        m_ScriptsRunning = true;
-
-        auto view = m_Registry.view<ScriptComponent>();
-
-        VtCoreTrace("OnRuntimeStart");
-        for (auto entityID : view)
-        {
-            Actor actor{entityID, *this};
-            auto& sc = actor.GetComponent<ScriptComponent>();
-
-            if (!sc.ClassName.Empty())
-            {
-                VtCoreTrace("Creating instance of script `{}`", sc.ClassName);
-                ScriptEngine::OnCreateEntity((u64)entityID, sc);
-            }
-        }
     }
+    void Scene::OnRuntimeStop()
+    {
+        m_SubmittedQuads.Clear();
+        FirstPerson::Stop(*this);
+
+        StopSystems();
+        StopPhysics();
+    }
+
 
     void Scene::UpdateAnimations(Timestep ts)
     {
@@ -257,8 +237,9 @@ namespace Vortex
         f32 deltaTime = static_cast<f32>(ts.Seconds());
         // Last frame's quads; scripts submit this frame's below.
         m_SubmittedQuads.Clear();
-        if (m_ScriptsRunning) ScriptEngine::OnUpdateRuntime(ts);
-        FirstPerson::Update(*this, deltaTime);
+        if (m_IsPlaying)
+            for (auto& active : m_Systems)
+                active.System->OnRuntimeUpdate(*this, ts);
         if (m_Physics) m_Physics->Simulate(deltaTime);
         // After physics, so the camera and gun follow where the body ended.
         FirstPerson::LateUpdate(*this, deltaTime);
@@ -271,6 +252,14 @@ namespace Vortex
         if (m_Physics) m_Physics->Simulate(static_cast<f32>(ts.Seconds()));
         UpdateAnimations(ts);
     }
+
+    SceneSystem* Scene::FindSystem(StringView name)
+    {
+        for (auto& active : m_Systems)
+            if (active.Name == name) return active.System.Raw();
+        return nullptr;
+    }
+
     void Scene::Serialize(ArchiveWriter& archive) const
     {
         archive.Write("sceneName", m_Name.View());
@@ -456,5 +445,49 @@ namespace Vortex
                            m_Name, pending.ParentID);
         }
         return true;
+    }
+
+    void Scene::StartSystems()
+    {
+        m_IsPlaying = true;
+        ++s_PlayingCount;
+
+        auto entries = SceneSystemRegistry::All();
+        m_Systems.Reserve(entries.Size());
+        for (const auto& entry : entries)
+        {
+            Scope<SceneSystem> system = entry.Create();
+            if (!system)
+            {
+                VtCoreWarn("Scene `{}`: system `{}` failed to create", m_Name, entry.Name);
+                continue;
+            }
+            m_Systems.PushBack({entry.Name, Move(system)});
+        }
+
+        for (auto& active : m_Systems) active.System->OnRuntimeStart(*this);
+    }
+    void Scene::StartPhysics()
+    {
+        StopPhysics();
+        if (!PhysicsEngine::IsInitialized()) return;
+        m_Physics = new PhysicsScene(*this);
+    }
+
+    void Scene::StopSystems()
+    {
+        if (!m_IsPlaying) return;
+
+        for (usize i = m_Systems.Size(); i-- > 0; )
+            m_Systems[i].System->OnRuntimeStop(*this);
+        while (!m_Systems.Empty()) m_Systems.PopBack();
+
+        m_IsPlaying = false;
+        --s_PlayingCount;
+    }
+    void Scene::StopPhysics()
+    {
+        delete m_Physics;
+        m_Physics = nullptr;
     }
 } // namespace Vortex

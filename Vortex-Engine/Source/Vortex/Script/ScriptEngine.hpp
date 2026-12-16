@@ -12,26 +12,12 @@
 import Prism.Containers.Vector;
 import Prism.String.String;
 import Prism.String.StringView;
+import Vortex.Reflection.Reflection;
+import Vortex.Reflection.ScriptClass;
 
 namespace Vortex
 {
     struct ScriptComponent;
-    // Components.hpp
-    enum class ScriptFieldType : u8;
-
-    /// A public field of a script class, as the editor shows it.
-    struct ScriptFieldInfo
-    {
-        String          Name{};
-        /// Managed type name ("System.Single", "Vortex.Vector3"...).
-        String          TypeName{};
-        /// eNone for types the editor can't edit (shown read-only).
-        ScriptFieldType Type{};
-        /// The value a new instance starts with (ScriptFieldSize bytes;
-        /// strings in DefaultText).
-        alignas(8) u8   Default[16]{};
-        String          DefaultText{};
-    };
 
     /// The area the game is shown in, as scripts see it (Vortex.Viewport.Main).
     /// Position is in pixels relative to the main window's client area, the
@@ -44,18 +30,6 @@ namespace Vortex
         u32  Height  = 0;
         bool Hovered = false;
         bool Focused = false;
-    };
-
-    /// A Vortex.Actor subclass of the app assembly.
-    struct ScriptClassInfo
-    {
-        String                  FullName{};
-        /// Namespace and class name, split at the last dot.
-        String                  Namespace{};
-        String                  Name{};
-        /// Full name of the base class ("Vortex.Actor" or another script).
-        String                  BaseName{};
-        Vector<ScriptFieldInfo> Fields;
     };
 
     namespace ScriptEngine
@@ -112,12 +86,12 @@ namespace Vortex
 
         /// Whether `entityID` has a live instance (Play mode).
         bool VT_SCRIPT_API HasInstance(u64 entityID);
-        /// Reads or writes a field of the live instance; false without one or
-        /// for a field type the editor can't handle. `value` holds
-        /// ScriptFieldSize(field.Type) bytes; strings use `text`.
-        bool VT_SCRIPT_API GetInstanceField(u64 entityID, const ScriptFieldInfo& field,
-                                            void* value, String* text = nullptr);
-        bool VT_SCRIPT_API SetInstanceField(u64 entityID, const ScriptFieldInfo& field,
-                                            const void* value, StringView text = {});
+        /// Reads or writes a field of the live instance; false without one,
+        /// for a kind the C# backend can't marshal, or (Set) when `value`'s
+        /// kind isn't the field's.
+        bool VT_SCRIPT_API GetInstanceField(u64 entityID, const FieldInfo& field,
+                                            ScriptValue& out);
+        bool VT_SCRIPT_API SetInstanceField(u64 entityID, const FieldInfo& field,
+                                            const ScriptValue& value);
     }; // namespace ScriptEngine
 }; // namespace Vortex

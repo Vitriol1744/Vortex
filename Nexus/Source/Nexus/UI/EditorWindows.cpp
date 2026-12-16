@@ -12,6 +12,7 @@
 #include <Nexus/UI/Windows/ToolWindows.hpp>
 
 import Nexus.GameViewportWindow;
+import Nexus.UI.Windows.BlueprintEditorWindow;
 
 namespace Vortex::Editor
 {
@@ -27,6 +28,7 @@ namespace Vortex::Editor
         windows.Add<ConsoleWindow>(context);
         windows.Add<StatisticsWindow>(context);
         // Tools
+        windows.Add<BlueprintEditorWindow>(context);
         windows.Add<StyleEditorWindow>(context);
         windows.Add<ImGuiDemoWindow>(context);
 

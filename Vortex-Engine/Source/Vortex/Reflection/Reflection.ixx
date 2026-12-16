@@ -1,0 +1,545 @@
+/*
+ * Created by v1tr10l7 on 11.12.2026.
+ * Copyright (c) 2024-2026, Szymon Zemke <v1tr10l7@proton.me>
+ *
+ * SPDX-License-Identifier: MIT
+ */
+module;
+
+#include <Vortex/Core/Math/Quaternion.hpp>
+#include <Vortex/Core/Math/Vector.hpp>
+#include <Vortex/Core/Types.hpp>
+#include <Vortex/Reflection/Export.hpp>
+#include <Vortex/Serialization/Archive.hpp>
+
+#include <initializer_list>
+#include <span>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+export module Vortex.Reflection.Reflection;
+
+import Prism.Containers.Span;
+import Prism.Containers.Vector;
+import Prism.Core.Concepts;
+import Prism.Core.TypeTraits;
+import Prism.Memory.Memory;
+import Prism.String.String;
+import Prism.String.StringView;
+
+/*
+ * Vortex-Reflection: what data and functions look like, in one form shared
+ * by every script backend, the inspector, scene files and reload snapshots.
+ * Depends on Core only. Knows nothing about scripts, scenes or instances.
+ */
+export extern "C++"
+{
+    namespace Vortex
+    {
+        // Values -------------------------------------------------------------
+
+        /// An actor as scripts and blueprints hold it: an id, never a
+        /// pointer, so it survives reloads and saves, and is blittable to C#
+        /// (`struct ActorRef { ulong ID; }`).
+        struct ActorRef
+        {
+            u64  ID = ~0ull;
+            bool IsValid() const { return ID != ~0ull; }
+            bool operator==(const ActorRef&) const = default;
+        };
+
+        struct AssetRef
+        {
+            u64  Handle = 0;
+            bool IsValid() const { return Handle != 0; }
+            bool operator==(const AssetRef&) const = default;
+        };
+
+        /// A value of a reflected struct (see RegisterStruct): which struct,
+        /// and its bytes exactly as the C++ type lays them out, so turning
+        /// it back into the C++ type, or handing it to C#, is one copy.
+        struct StructValue
+        {
+            /// StructInfo::Id; 0 for "no struct".
+            u32        Type = 0;
+            Vector<u8> Bytes;
+
+            bool operator==(const StructValue&) const = default;
+        };
+
+        /// A plain data struct that can cross into scripts: it names itself
+        /// for reflection,
+        ///
+        ///   struct RaycastHit { ...; static constexpr const char* ReflectionName = "RaycastHit"; };
+        ///
+        /// and is registered once with Reflection::RegisterStruct before any
+        /// function that takes or returns it.
+        template <typename T>
+        concept ReflectedStruct = requires {
+            { T::ReflectionName } -> Prism::ConvertibleTo<const char*>;
+        };
+
+        /// FNV-1a of the name, never 0: the same in every module and shared
+        /// library, with no registration-order dependency.
+        constexpr u32 StructIdFromName(const char* name)
+        {
+            u32 hash = 2166136261u;
+            for (; *name; ++name) hash = (hash ^ static_cast<u8>(*name)) * 16777619u;
+            return hash ? hash : 1u;
+        }
+
+        /// The struct id of T, or 0 when T isn't a reflected struct.
+        template <typename T>
+        constexpr u32 StructIdOf()
+        {
+            using U = RemoveCvRefType<T>;
+            if constexpr (ReflectedStruct<U>) return StructIdFromName(U::ReflectionName);
+            else return 0;
+        }
+
+        /// Index of the matching ScriptValue alternative: same order in both.
+        enum class ValueKind : u8
+        {
+            eNone,
+            eBool,
+            eInt32,
+            eUInt32,
+            eUInt64,
+            eInt64,
+            eFloat,
+            eDouble,
+            eVec2,
+            eVec3,
+            eVec4,
+            eQuat,
+            eString,
+            eActor,
+            eAsset,
+            /// A reflected struct; which one is carried next to the kind
+            /// (StructValue::Type, ParamInfo::Struct, FieldInfo::Struct...).
+            eStruct,
+            eCount,
+        };
+
+        using ScriptValue
+            = std::variant<std::monostate, bool, i32, u32, u64, i64, f32, f64, Math::Vec2,
+                           Math::Vec3, Math::Vec4, Quat, String, ActorRef, AssetRef,
+                           StructValue>;
+
+        static_assert(std::variant_size_v<ScriptValue>
+                      == static_cast<usize>(ValueKind::eCount));
+
+        inline ValueKind KindOf(const ScriptValue& value)
+        {
+            return static_cast<ValueKind>(value.index());
+        }
+
+        template <typename T>
+        constexpr ValueKind ValueKindOf()
+        {
+            using U = RemoveCvRefType<T>;
+            if constexpr (IsVoidV<U>) return ValueKind::eNone;
+            else if constexpr (IsSameV<U, bool>) return ValueKind::eBool;
+            else if constexpr (IsSameV<U, i32>) return ValueKind::eInt32;
+            else if constexpr (IsSameV<U, u32>) return ValueKind::eUInt32;
+            else if constexpr (IsSameV<U, u64>) return ValueKind::eUInt64;
+            else if constexpr (IsSameV<U, i64>) return ValueKind::eInt64;
+            else if constexpr (IsSameV<U, f32>) return ValueKind::eFloat;
+            else if constexpr (IsSameV<U, f64>) return ValueKind::eDouble;
+            else if constexpr (IsSameV<U, Math::Vec2>) return ValueKind::eVec2;
+            else if constexpr (IsSameV<U, Math::Vec3>) return ValueKind::eVec3;
+            else if constexpr (IsSameV<U, Math::Vec4>) return ValueKind::eVec4;
+            else if constexpr (IsSameV<U, Quat>) return ValueKind::eQuat;
+            else if constexpr (IsSameV<U, String>) return ValueKind::eString;
+            else if constexpr (IsSameV<U, ActorRef>) return ValueKind::eActor;
+            else if constexpr (IsSameV<U, AssetRef>) return ValueKind::eAsset;
+            else if constexpr (ReflectedStruct<U>) return ValueKind::eStruct;
+            else
+                static_assert(sizeof(U) == 0,
+                              "this type can't cross into scripts (structs need a "
+                              "ReflectionName and Reflection::RegisterStruct)");
+        }
+
+        /// A value of `kind` with its natural default (identity quaternion,
+        /// invalid ActorRef...). eNone gives monostate. For eStruct,
+        /// `structType` picks the struct; its registered default is used.
+        VT_REFLECTION_API ScriptValue DefaultValue(ValueKind kind, u32 structType = 0);
+        /// "float", "Vector3", "Actor"...: inspector labels, blueprint pin tooltips.
+        VT_REFLECTION_API StringView  ValueKindName(ValueKind kind);
+        /// ValueKindName, but the struct's own name for eStruct ("Transform").
+        VT_REFLECTION_API StringView  TypeName(ValueKind kind, u32 structType);
+
+        /// Writes {"type": <ValueKind>, "value": ...}; vectors and quaternions
+        /// as {"x","y","z","w"}; structs as {"struct": <name>, "fields": {...}}
+        /// by field name, so a reordered or grown struct still loads. Used by
+        /// ScriptComponent and blueprint assets.
+        VT_REFLECTION_API void Serialize(ArchiveWriter& writer, const ScriptValue& value);
+        VT_REFLECTION_API bool Deserialize(ArchiveReader& reader, ScriptValue& value);
+
+        // Fields ---------------------------------------------------------------
+
+        /// Mirrors the C# inspector attributes ([HideInInspector],
+        /// [ReadOnlyInInspector], [Multiline]...). Backends fill these in
+        /// once per load; nothing reads managed attributes at runtime.
+        enum class FieldFlags : u32
+        {
+            eNone        = 0,
+            /// Not saved in scenes or snapshots ([NonSerialized]).
+            eTransient   = 1 << 0,
+            eHidden      = 1 << 1,
+            eReadOnly    = 1 << 2,
+            eMultiline   = 1 << 3,
+            /// A Vec3/Vec4 edited as a color ([ColorUsage]).
+            eColor       = 1 << 4,
+            eColorHdr    = 1 << 5,
+        };
+        constexpr FieldFlags operator|(FieldFlags a, FieldFlags b)
+        {
+            return static_cast<FieldFlags>(static_cast<u32>(a) | static_cast<u32>(b));
+        }
+        constexpr bool HasFlag(FieldFlags set, FieldFlags flag)
+        {
+            return (static_cast<u32>(set) & static_cast<u32>(flag)) != 0;
+        }
+
+        /// How the inspector draws a field. Everything optional.
+        struct FieldDisplay
+        {
+            String      Tooltip{};
+            /// A section title drawn above this field ([Header]).
+            String      Header{};
+            f32         SpaceBefore = 0.0f;
+            /// [Range]/[Min]: monostate when unbounded.
+            ScriptValue Min{};
+            ScriptValue Max{};
+            u32         MultilineRows = 0;
+        };
+
+        /// A field of a script class (C#, native C++, blueprint variable) or
+        /// of a reflected engine type.
+        struct FieldInfo
+        {
+            String         Name{};
+            ValueKind      Kind = ValueKind::eNone;
+            /// The backend's own type name ("System.Single"), for display.
+            String         TypeName{};
+            /// What a new instance starts with; the inspector shows edits
+            /// against it and only differences are saved.
+            ScriptValue    Default{};
+            FieldFlags     Flags = FieldFlags::eNone;
+            FieldDisplay   Display{};
+            /// [FormerlySerializedAs]: saved data under these names still
+            /// loads into this field (scene overrides and reload snapshots).
+            Vector<String> FormerNames;
+            /// Byte offset in a C++ object (native scripts, engine types);
+            /// unused for managed and blueprint fields.
+            usize          Offset = 0;
+            /// StructInfo::Id when Kind is eStruct.
+            u32            Struct = 0;
+
+            /// Whether saved data under `name` belongs to this field.
+            bool Matches(StringView name) const
+            {
+                if (Name == name) return true;
+                for (const auto& former : FormerNames)
+                    if (former == name) return true;
+                return false;
+            }
+        };
+
+        // Structs ------------------------------------------------------------
+
+        /// A plain data struct scripts can pass around (Transform,
+        /// RaycastHit...): its layout, so values can be copied, drawn and
+        /// saved field by field.
+        struct StructInfo
+        {
+            String            Name{};
+            u32               Id    = 0;
+            usize             Size  = 0;
+            usize             Align = 0;
+            /// Kind, Offset and Default of every field; Default is read
+            /// from a value-initialized instance.
+            Vector<FieldInfo> Fields;
+            /// The bytes of a value-initialized instance.
+            Vector<u8>        Default;
+
+            const FieldInfo*  FindField(StringView name) const
+            {
+                for (const auto& field : Fields)
+                    if (field.Matches(name)) return &field;
+                return nullptr;
+            }
+        };
+
+        // Functions ------------------------------------------------------------
+
+        struct ParamInfo
+        {
+            String      Name{};
+            ValueKind   Kind = ValueKind::eNone;
+            /// What a blueprint pin shows when nothing is connected.
+            ScriptValue Default{};
+            /// StructInfo::Id when Kind is eStruct.
+            u32         Struct = 0;
+        };
+
+        /// A function scripts can call: today an engine function (ScriptApi);
+        /// the same shape describes a script's public methods.
+        struct FunctionInfo
+        {
+            /// "Transform.SetTranslation". The part before the last dot is the
+            /// category: C# field Native.Transform_SetTranslation, blueprint
+            /// node "Set Translation" under "Transform".
+            String            Name{};
+            ValueKind         Return = ValueKind::eNone;
+            /// StructInfo::Id when Return is eStruct.
+            u32               ReturnStruct = 0;
+            Vector<ParamInfo> Params;
+            /// No side effects: a blueprint node without exec pins.
+            bool              Pure = false;
+            String            Tooltip{};
+
+            /// Generic call (blueprint VM, cross-language Invoke). Call it
+            /// through Reflection::Call, which checks the arguments.
+            ScriptValue (*Invoke)(Span<const ScriptValue> args) = nullptr;
+            /// C ABI entry point: the arguments by value (structs over 16
+            /// bytes as `const T*`), then `R* out` when something is
+            /// returned. What C#'s `delegate* unmanaged` binds to.
+            void*             NativeThunk = nullptr;
+        };
+
+        namespace Reflection
+        {
+            /// Same name again replaces the earlier entry.
+            VT_REFLECTION_API void                        RegisterFunction(FunctionInfo info);
+            VT_REFLECTION_API const FunctionInfo*         FindFunction(StringView name);
+            VT_REFLECTION_API const Vector<FunctionInfo>& Functions();
+            /// Changes whenever the function or struct list does; binding
+            /// generators and the blueprint node palette cache against it.
+            VT_REFLECTION_API u64                         Generation();
+
+            /// Same id again replaces the earlier entry. A struct with a
+            /// different name whose id is taken (hash collision) is refused
+            /// and logged. Prefer RegisterStruct<T>.
+            VT_REFLECTION_API void                      RegisterStructInfo(StructInfo info);
+            VT_REFLECTION_API const StructInfo*         FindStruct(u32 id);
+            VT_REFLECTION_API const StructInfo*         FindStruct(StringView name);
+            VT_REFLECTION_API const Vector<StructInfo>& Structs();
+
+            /// Checks arity, kinds and struct types (logs and returns
+            /// monostate on a mismatch), then calls `fn.Invoke`.
+            VT_REFLECTION_API ScriptValue Call(const FunctionInfo&          fn,
+                                               Span<const ScriptValue> args);
+
+            /// A C++ value as a ScriptValue; structs are copied into a
+            /// StructValue.
+            template <typename T>
+            ScriptValue ToValue(const T& value)
+            {
+                using U = RemoveCvRefType<T>;
+                if constexpr (ReflectedStruct<U>)
+                {
+                    StructValue out;
+                    out.Type = StructIdOf<U>();
+                    out.Bytes.Resize(sizeof(U));
+                    Memory::Copy(out.Bytes.Raw(), &value, sizeof(U));
+                    return ScriptValue(Move(out));
+                }
+                else return ScriptValue(value);
+            }
+
+            /// A ScriptValue as a C++ value. It must hold a T (Call checks
+            /// that); a struct of another type or size gives a
+            /// value-initialized T instead of reading garbage.
+            template <typename T>
+            RemoveCvRefType<T> FromValue(const ScriptValue& value)
+            {
+                using U = RemoveCvRefType<T>;
+                if constexpr (ReflectedStruct<U>)
+                {
+                    U           out{};
+                    const auto& data = std::get<StructValue>(value);
+                    if (data.Type == StructIdOf<U>() && data.Bytes.Size() == sizeof(U))
+                        Memory::Copy(&out, data.Bytes.Raw(), sizeof(U));
+                    return out;
+                }
+                else return std::get<U>(value);
+            }
+
+            /// One field of a reflected struct, for RegisterStruct:
+            ///
+            ///   Reflection::Field(&RaycastHit::Distance, "Distance")
+            ///
+            /// Offset and default come from a value-initialized T.
+            template <typename T, typename M>
+            FieldInfo Field(M T::* member, const char* name)
+            {
+                static const T sample{};
+                FieldInfo      field;
+                field.Name   = String(name);
+                field.Kind   = ValueKindOf<M>();
+                field.Struct = StructIdOf<M>();
+                field.Offset = static_cast<usize>(
+                    reinterpret_cast<const u8*>(&(sample.*member))
+                    - reinterpret_cast<const u8*>(&sample));
+                field.Default = ToValue(sample.*member);
+                return field;
+            }
+
+            /// Registers a plain data struct so functions can take and
+            /// return it by value, and blueprints, the inspector and scene
+            /// files can see its fields:
+            ///
+            ///   Reflection::RegisterStruct<RaycastHit>({
+            ///       Reflection::Field(&RaycastHit::Point, "Point"),
+            ///       Reflection::Field(&RaycastHit::Distance, "Distance"),
+            ///   });
+            ///
+            /// Register it before the functions that use it (their parameter
+            /// defaults come from here). Values are copied as bytes and C#
+            /// mirrors the layout, hence the two asserts: no String, no
+            /// virtuals, no references. Nested reflected structs are fine.
+            template <ReflectedStruct T>
+            void RegisterStruct(InitializerList<FieldInfo> fields)
+            {
+                static_assert(IsTriviallyCopyableV<T>,
+                              "reflected structs are copied as bytes: no String, Vector, "
+                              "or user-defined copy");
+                static_assert(IsStandardLayoutV<T>,
+                              "reflected structs need a C-compatible layout: C# mirrors it");
+
+                StructInfo info;
+                info.Name  = String(T::ReflectionName);
+                info.Id    = StructIdOf<T>();
+                info.Size  = sizeof(T);
+                info.Align = alignof(T);
+                for (const auto& field : fields) info.Fields.PushBack(field);
+
+                const T sample{};
+                info.Default.Resize(sizeof(T));
+                Memory::Copy(info.Default.Raw(), &sample, sizeof(T));
+                RegisterStructInfo(Move(info));
+            }
+
+            namespace Detail
+            {
+                /// Out of line so the exported template needs no macros.
+                VT_REFLECTION_API void ReportParamCountMismatch(StringView function,
+                                                                usize expected, usize given);
+
+                /// Structs over 16 bytes cross the C ABI as `const T*`: SysV
+                /// passes them in memory anyway and Win64 by hidden
+                /// reference, so a pointer costs nothing and C# can pass
+                /// `&value`. Smaller ones travel in registers, by value.
+                template <typename T>
+                inline constexpr bool PassByPointer
+                    = ReflectedStruct<RemoveCvRefType<T>> && (sizeof(RemoveCvRefType<T>) > 16);
+
+                template <typename T>
+                using AbiType
+                    = Prism::ConditionalType<PassByPointer<T>, const RemoveCvRefType<T>*, T>;
+
+                template <typename T>
+                decltype(auto) FromAbi(AbiType<T> value)
+                {
+                    if constexpr (PassByPointer<T>) return *value;
+                    else return value;
+                }
+
+                template <auto Fn>
+                struct Binder;
+
+                template <typename R, typename... A, R (*Fn)(A...)>
+                struct Binder<Fn>
+                {
+                    using Result = R;
+                    static constexpr usize Arity        = sizeof...(A);
+                    static constexpr bool  AnyByPointer = (PassByPointer<A> || ...);
+
+                    template <usize... I>
+                    static ScriptValue CallUnpacked(Span<const ScriptValue> args,
+                                                    IndexSequence<I...>)
+                    {
+                        if constexpr (IsVoidV<R>)
+                        {
+                            Fn(FromValue<A>(args[I])...);
+                            return {};
+                        }
+                        else return ToValue(Fn(FromValue<A>(args[I])...));
+                    }
+                    static ScriptValue Invoke(Span<const ScriptValue> args)
+                    {
+                        return CallUnpacked(args, IndexSequenceFor<A...>{});
+                    }
+
+                    /// Struct returns aren't portable across `delegate*
+                    /// unmanaged`; an out pointer is.
+                    static void AbiThunk(AbiType<A>... args) { Fn(FromAbi<A>(args)...); }
+                    static void AbiThunkWithResult(AbiType<A>... args, R* out)
+                    {
+                        *out = Fn(FromAbi<A>(args)...);
+                    }
+                    static void* Thunk()
+                    {
+                        if constexpr (!IsVoidV<R>)
+                            return reinterpret_cast<void*>(&AbiThunkWithResult);
+                        else if constexpr (AnyByPointer)
+                            return reinterpret_cast<void*>(&AbiThunk);
+                        else return reinterpret_cast<void*>(Fn);
+                    }
+
+                    static Vector<ParamInfo> Params(StringView                   function,
+                                                    InitializerList<const char*> names)
+                    {
+                        Vector<ParamInfo> params;
+                        if (names.size() != Arity)
+                        {
+                            ReportParamCountMismatch(function, Arity, names.size());
+                            return params;
+                        }
+                        constexpr ValueKind kinds[]   = {ValueKindOf<A>()..., ValueKind::eNone};
+                        constexpr u32       structs[] = {StructIdOf<A>()..., 0u};
+                        usize               i         = 0;
+                        for (const char* name : names)
+                        {
+                            params.PushBack({String(name), kinds[i],
+                                             DefaultValue(kinds[i], structs[i]), structs[i]});
+                            ++i;
+                        }
+                        return params;
+                    }
+                };
+            } // namespace Detail
+
+            /// Registers a plain C++ function. Every parameter and the return
+            /// type must be a ScriptValue alternative or a registered struct
+            /// (RegisterStruct), by value:
+            ///
+            ///   Reflection::Register<&ScriptApi::Transform::SetTranslation>(
+            ///       "Transform.SetTranslation", {"actor", "translation"});
+            ///
+            /// Functions taking or returning String get no C# thunk binding
+            /// (not blittable): the C# backend skips them.
+            template <auto Fn>
+            void Register(StringView name, InitializerList<const char*> paramNames,
+                          bool pure = false, StringView tooltip = {})
+            {
+                using B = Detail::Binder<Fn>;
+                FunctionInfo info;
+                info.Name         = String(name);
+                info.Return       = ValueKindOf<typename B::Result>();
+                info.ReturnStruct = StructIdOf<typename B::Result>();
+                info.Params       = B::Params(name, paramNames);
+                info.Pure         = pure;
+                info.Tooltip      = String(tooltip);
+                info.Invoke       = &B::Invoke;
+                info.NativeThunk  = B::Thunk();
+                RegisterFunction(Move(info));
+            }
+        } // namespace Reflection
+    } // namespace Vortex
+}
+

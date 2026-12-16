@@ -22,5 +22,8 @@ target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
     AsyncAssetLoader.ixx
 )
 if(TARGET Tracy::TracyClient)
-  target_link_libraries(${MODULE_NAME} PUBLIC Tracy::TracyClient)
+    target_link_libraries(${MODULE_NAME} PUBLIC Tracy::TracyClient)
 endif()
+
+target_include_directories(${MODULE_NAME} SYSTEM PUBLIC
+    ${VENDOR_DIR}/entt/single_include)

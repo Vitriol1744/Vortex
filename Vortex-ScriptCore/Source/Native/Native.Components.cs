@@ -22,14 +22,14 @@ namespace Vortex
         internal static delegate* unmanaged<ulong, Vector3*, void> TransformComponent_GetTranslation;
         internal static delegate* unmanaged<ulong, Vector3, void> TransformComponent_SetTranslation;
         internal static delegate* unmanaged<ulong, Vector3*, void> TransformComponent_GetRotation;
-        internal static delegate* unmanaged<ulong, Vector3*, void> TransformComponent_SetRotation;
+        internal static delegate* unmanaged<ulong, Vector3, void> TransformComponent_SetRotation;
         internal static delegate* unmanaged<ulong, Vector3*, void> TransformComponent_GetScale;
-        internal static delegate* unmanaged<ulong, Vector3*, void> TransformComponent_SetScale;
+        internal static delegate* unmanaged<ulong, Vector3, void> TransformComponent_SetScale;
         // internal static delegate* unmanaged<ulong, Transform*, void> TransformComponent_GetWorldSpaceTransform;
         internal static delegate* unmanaged<ulong, Matrix4*, void> TransformComponent_GetTransformMatrix;
         internal static delegate* unmanaged<ulong, Matrix4*, void> TransformComponent_SetTransformMatrix;
         internal static delegate* unmanaged<ulong, Quaternion*, void> TransformComponent_GetRotationQuat;
-        internal static delegate* unmanaged<ulong, Quaternion*, void> TransformComponent_SetRotationQuat;
+        internal static delegate* unmanaged<ulong, Quaternion, void> TransformComponent_SetRotationQuat;
 #pragma warning restore CS0649
     }
 }

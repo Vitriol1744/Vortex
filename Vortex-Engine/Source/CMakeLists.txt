@@ -15,10 +15,15 @@ endif()
 
 target_include_directories(Vortex-Modules INTERFACE 
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<BUILD_INTERFACE:${VORTEX_WAYLAND_GEN_DIR}>
+)
+
+# Vendored headers: warnings in them aren't ours to fix
+target_include_directories(Vortex-Modules INTERFACE 
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../vendor/stb/include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../vendor/vulkan>
-    $<BUILD_INTERFACE:${VORTEX_WAYLAND_GEN_DIR}> 
 )
+    
 target_link_libraries(Vortex-Modules INTERFACE
     Vortex-Config
     $<BUILD_INTERFACE:imgui>
@@ -33,6 +38,7 @@ add_subdirectory (Vortex/EntryPoint)
 add_subdirectory (Vortex/Filesystem)
 add_subdirectory (Vortex/Physics)
 add_subdirectory (Vortex/Project)
+add_subdirectory (Vortex/Reflection)
 add_subdirectory (Vortex/Renderer)
 add_subdirectory (Vortex/Scene)
 add_subdirectory (Vortex/Script)

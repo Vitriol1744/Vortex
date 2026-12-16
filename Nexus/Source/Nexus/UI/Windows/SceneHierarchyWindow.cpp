@@ -12,6 +12,7 @@
 #include <imgui_internal.h>
 
 import Nexus.Inspector;
+import Nexus.UI.Windows.BlueprintEditorWindow;
 
 namespace Vortex::Editor
 {
@@ -431,6 +432,10 @@ namespace Vortex::Editor
                 if (ImGui::BeginPopupContextItem("##actorMenu"))
                 {
                     context.Select(entityID);
+                    if (ImGui::MenuItem("Edit Blueprint"))
+                        if (auto blueprint = context.Windows.Get<BlueprintEditorWindow>())
+                            blueprint->OpenFor(entityID);
+                    ImGui::Separator();
                     if (ImGui::MenuItem("Create Child Actor")) newChildOf.PushBack(entityID);
                     if (ImGui::MenuItem("Unparent", nullptr, false,
                                         scene.Parent(entityID) != entt::null))

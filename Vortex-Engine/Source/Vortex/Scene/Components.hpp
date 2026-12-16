@@ -703,14 +703,14 @@ namespace Vortex
         {
             static_assert(sizeof(T) <= sizeof(Data));
             T value{};
-            std::memcpy(&value, Data, sizeof(T));
+            Memory::Copy(&value, Data, sizeof(T));
             return value;
         }
         template <typename T>
         inline void Set(const T& value)
         {
             static_assert(sizeof(T) <= sizeof(Data));
-            std::memcpy(Data, &value, sizeof(T));
+            Memory::Copy(Data, &value, sizeof(T));
         }
 
         void Serialize(ArchiveWriter& archive) const
@@ -731,7 +731,7 @@ namespace Vortex
                 case ScriptFieldType::eVector4:
                 {
                     f32 components[4]{};
-                    std::memcpy(components, Data, ScriptFieldSize(Type));
+                    Memory::Copy(components, Data, ScriptFieldSize(Type));
                     usize count = ScriptFieldSize(Type) / sizeof(f32);
                     constexpr const char* kKeys[] = {"x", "y", "z", "w"};
                     for (usize i = 0; i < count; ++i) archive.Write(kKeys[i], components[i]);
@@ -767,7 +767,7 @@ namespace Vortex
                     constexpr const char* kKeys[] = {"x", "y", "z", "w"};
                     usize count = ScriptFieldSize(Type) / sizeof(f32);
                     for (usize i = 0; i < count; ++i) reader.Read(kKeys[i], components[i]);
-                    std::memcpy(Data, components, ScriptFieldSize(Type));
+                    Memory::Copy(Data, components, ScriptFieldSize(Type));
                     break;
                 }
             }
@@ -777,6 +777,7 @@ namespace Vortex
 
     struct ScriptComponent
     {
+        String Backend = "csharp";
         /// Full name of a Vortex.Actor subclass in the app assembly.
         String                   ClassName = "Gameplay.PlayerController";
         /// Public fields edited away from the class's defaults.

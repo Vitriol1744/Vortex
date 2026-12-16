@@ -32,6 +32,9 @@
 #define VtICallRegister(assembly, fn)                                          \
     (assembly).AddInternalCall("Vortex.Native", #fn,                            \
                                reinterpret_cast<void*>(&fn))
+#define VtICallRegisterNativeThunk(assembly, fn)                                          \
+    (assembly).AddInternalCall("Vortex.Native", #fn,                            \
+                               reinterpret_cast<void*>(fn))
 
 /// The base check: if `condition` is false, logs `<function>: <message>` and
 /// returns `ret`. The message takes Format arguments.

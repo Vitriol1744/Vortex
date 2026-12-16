@@ -48,18 +48,19 @@ set(TRACY_ENABLE ${VT_ENABLE_PROFILING} CACHE BOOL "" FORCE)
 set(TRACY_ON_DEMAND ${VT_ENABLE_PROFILING} CACHE BOOL "" FORCE)
 
 # --- Add Vendor Subdirectories ---
-add_subdirectory(vendor/assimp)
-add_subdirectory(vendor/Coral/cmake)
-add_subdirectory(vendor/entt)
-add_subdirectory(vendor/glm)
-add_subdirectory(vendor/imgui)
-add_subdirectory(vendor/ImGuizmo)
-add_subdirectory(vendor/json)
+add_subdirectory(vendor/assimp SYSTEM)
+add_subdirectory(vendor/Coral/cmake SYSTEM)
+add_subdirectory(vendor/entt SYSTEM)
+add_subdirectory(vendor/glm SYSTEM)
+add_subdirectory(vendor/imgui SYSTEM)
+add_subdirectory(vendor/imgui-node-editor SYSTEM)
+add_subdirectory(vendor/ImGuizmo SYSTEM)
+add_subdirectory(vendor/json SYSTEM)
 # GLFW has no web platform of its own (and the engine doesn't use it), and
 # nativefiledialog needs GTK or the desktop portal.
 if (NOT ANDROID AND NOT EMSCRIPTEN)
-  add_subdirectory(vendor/glfw)
-  add_subdirectory(vendor/nativefiledialog-extended)
+  add_subdirectory(vendor/glfw SYSTEM)
+  add_subdirectory(vendor/nativefiledialog-extended SYSTEM)
 endif ()
 
 # --- Prism (C++20 named modules) ---
@@ -93,7 +94,7 @@ target_compile_definitions(prism PUBLIC PRISM_USE_NAMESPACE=1)
 # them for Prism and its importers; the last flag on the command line wins.
 target_compile_options(prism PUBLIC -frtti -fexceptions)
 # add_subdirectory(vendor/magic_enum)
-add_subdirectory(vendor/shaderc)
+add_subdirectory(vendor/shaderc SYSTEM)
 # The glslang that shaderc's git-sync-deps pins uses uint32_t in SpvBuilder.h
 # without including <cstdint>, which newer libstdc++ no longer pulls in
 # through other headers.
@@ -103,8 +104,8 @@ foreach(_glslang_lib IN ITEMS SPIRV glslang MachineIndependent GenericCodeGen
     target_compile_options(${_glslang_lib} PRIVATE -include cstdint)
   endif()
 endforeach()
-add_subdirectory(vendor/SPIRV-Cross)
-add_subdirectory(vendor/tracy)
+add_subdirectory(vendor/SPIRV-Cross SYSTEM)
+add_subdirectory(vendor/tracy SYSTEM)
 
 option(VT_OPTIMIZE_THIRD_PARTY
   "Build hot third-party libraries (PhysX, ImGui) optimised even in Debug" ON)
@@ -122,7 +123,7 @@ set(PX_GENERATE_GPU_PROJECTS_ONLY OFF CACHE BOOL "" FORCE)
 set(PX_GENERATE_STATIC_LIBRARIES ON CACHE BOOL "" FORCE)
 set(PX_BUILDSNIPPETS OFF CACHE BOOL "" FORCE)
 set(PX_BUILDPVDRUNTIME OFF CACHE BOOL "" FORCE)
-add_subdirectory(vendor/PhysX/physx)
+add_subdirectory(vendor/PhysX/physx SYSTEM)
 if (ANDROID)
     set (_px_shims ${CMAKE_CURRENT_SOURCE_DIR}/cmake/android-shims)
     target_include_directories (PhysXFoundation BEFORE PRIVATE ${_px_shims})
@@ -150,7 +151,7 @@ endforeach()
 
 # ImGui runs every frame and is never debugged; optimise it in Debug too.
 if (VT_OPTIMIZE_THIRD_PARTY)
-  foreach(_hot_lib IN ITEMS imgui ImGuizmo)
+  foreach(_hot_lib IN ITEMS imgui ImGuizmo imgui-node-editor)
     if (TARGET ${_hot_lib})
       target_compile_options(${_hot_lib} PRIVATE -O2 -g1)
     endif()
@@ -171,16 +172,16 @@ if (EMSCRIPTEN)
   set_target_properties(Vulkan::Vulkan PROPERTIES
       INTERFACE_LINK_LIBRARIES Vulkan::Headers)
 
-  add_subdirectory(vendor/VulkanMemoryAllocator)
+  add_subdirectory(vendor/VulkanMemoryAllocator SYSTEM)
   target_link_libraries(VulkanMemoryAllocator PUBLIC Vulkan::Headers)
-  add_subdirectory(vendor/fmt)
+  add_subdirectory(vendor/fmt SYSTEM)
 elseif (ANDROID)
   find_package(Vulkan REQUIRED)
   # find_package(AndroidNDK REQUIRED)
   # add_subdirectory(vendor/VulkanMemoryAllocator)
 else ()
   find_package(Vulkan REQUIRED)
-  add_subdirectory(vendor/VulkanMemoryAllocator)
+  add_subdirectory(vendor/VulkanMemoryAllocator SYSTEM)
 
   find_package(fmt REQUIRED)
   find_package(PkgConfig REQUIRED)

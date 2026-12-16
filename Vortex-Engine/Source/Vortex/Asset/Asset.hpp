@@ -17,21 +17,21 @@ namespace Vortex
 
     enum class AssetType
     {
-        None = 0,
-        Texture2D,
-        Texture3D,
-        Material,
-        Mesh,
-        Shader,
-        AudioClip,
-        Font,
-        Script,
-        Prefab,
-        Animation,
-        PhysicsMaterial,
-        ParticleSystem,
-        RenderPipeline,
-        PostProcessingEffect
+        eNone = 0,
+        eTexture2D,
+        eTexture3D,
+        eMaterial,
+        eMesh,
+        eShader,
+        eAudioClip,
+        eFont,
+        eScript,
+        ePrefab,
+        eAnimation,
+        ePhysicsMaterial,
+        eParticleSystem,
+        eRenderPipeline,
+        ePostProcessingEffect
     };
 
     struct AssetMetadata
@@ -48,6 +48,8 @@ namespace Vortex
     {
       public:
         virtual ~Asset() {}
+
+        virtual AssetType AssetType() const = 0;
 
       private:
         AssetHandle m_Handle;

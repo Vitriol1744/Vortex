@@ -8,9 +8,10 @@ import Prism.Algorithm.Sort;
 import Prism.Containers.UnorderedMap;
 import Prism.String.StringUtils;
 import Prism.Utility.PathView;
+
 #include <Vortex/Core/Core.hpp>
-#include <Vortex/Renderer/Renderer2D.hpp>
 #include <Vortex/Renderer/RenderTargetWindow.hpp>
+#include <Vortex/Renderer/Renderer2D.hpp>
 #include <Vortex/Scene/Actor.hpp>
 #include <Vortex/Scene/Components.hpp>
 #include <Vortex/Script/Glue/ICall.hpp>
@@ -19,9 +20,12 @@ import Prism.Utility.PathView;
 #include <Vortex/Script/ScriptInstance.hpp>
 #include <Vortex/Window/Input/Keyboard.hpp>
 
+#include <algorithm>
+#include <ranges>
 #include <filesystem>
 #include <limits>
 #include <string_view>
+#include <variant>
 
 #include <Coral/Array.hpp>
 #include <Coral/Attribute.hpp>
@@ -31,7 +35,10 @@ import Prism.Utility.PathView;
 #include <Coral/TypeCache.hpp>
 
 import Vortex.Physics;
-
+import Vortex.Script.CoralBackend;
+import Vortex.Script.ScriptBackendRegistry;
+import Vortex.Script.ScriptFieldValue;
+import Vortex.Script.API.Components.Transform;
 
 namespace Vortex
 {
@@ -41,11 +48,10 @@ namespace Vortex
     {
         namespace
         {
-            bool                       s_Initialized = false;
-            Coral::HostInstance        s_HostInstance;
-            Coral::AssemblyLoadContext s_LoadContext;
+            bool                      s_Loaded      = false;
+            bool                      s_Initialized = false;
 
-            inline constexpr PathView  s_CoreAssemblyPath
+            inline constexpr PathView s_CoreAssemblyPath
                 = "DotNet/Vortex-ScriptCore.dll";
             /// The game's scripts; a project sets its own (SetAppAssemblyPath).
             String                  s_AppAssemblyPath = "DotNet/Sandbox.dll";
@@ -63,80 +69,162 @@ namespace Vortex
             UnorderedMap<Coral::TypeId, std::function<bool(Actor&)>>
                 s_HasComponentFuncs;
             UnorderedMap<Coral::TypeId, std::function<void(Actor&)>>
-                 s_RemoveComponentFuncs;
+                                    s_RemoveComponentFuncs;
 
             // Reflection (built lazily after each load).
-            u64                     s_Generation    = 0;
-            bool                    s_ClassesBuilt  = false;
+            u64                     s_Generation   = 0;
+            bool                    s_ClassesBuilt = false;
             Vector<ScriptClassInfo> s_Classes;
 
             /// Copies a string the managed side handed over, and frees it.
-            String TakeString(Coral::String managed)
+            String                  TakeString(Coral::String managed)
             {
                 std::string text = managed;
                 Coral::String::Free(managed);
                 return String(text.c_str());
             }
 
-            ScriptFieldType FieldTypeOf(StringView typeName)
+            /// The reflection kind of a managed field type; eNone for types
+            /// the C# backend can't marshal (shown read-only).
+            ValueKind KindOfTypeName(StringView typeName)
             {
                 struct Mapping
                 {
-                    const char*     Name;
-                    ScriptFieldType Type;
+                    const char* Name;
+                    ValueKind   Kind;
                 };
                 constexpr Mapping kTypes[] = {
-                    {"System.Boolean", ScriptFieldType::eBool},
-                    {"System.Int32", ScriptFieldType::eInt32},
-                    {"System.UInt32", ScriptFieldType::eUInt32},
-                    {"System.Int64", ScriptFieldType::eInt64},
-                    {"System.Single", ScriptFieldType::eFloat},
-                    {"System.Double", ScriptFieldType::eDouble},
-                    {"System.String", ScriptFieldType::eString},
-                    {"Vortex.Vector2", ScriptFieldType::eVector2},
-                    {"Vortex.Vector3", ScriptFieldType::eVector3},
-                    {"Vortex.Vector4", ScriptFieldType::eVector4},
+                    {"System.Boolean", ValueKind::eBool},
+                    {"System.Int32", ValueKind::eInt32},
+                    {"System.UInt32", ValueKind::eUInt32},
+                    {"System.Int64", ValueKind::eInt64},
+                    {"System.Single", ValueKind::eFloat},
+                    {"System.Double", ValueKind::eDouble},
+                    {"System.String", ValueKind::eString},
+                    {"Vortex.Vector2", ValueKind::eVec2},
+                    {"Vortex.Vector3", ValueKind::eVec3},
+                    {"Vortex.Vector4", ValueKind::eVec4},
                 };
                 for (const auto& mapping : kTypes)
-                    if (typeName == StringView(mapping.Name)) return mapping.Type;
-                return ScriptFieldType::eNone;
+                    if (typeName == StringView(mapping.Name))
+                        return mapping.Kind;
+                return ValueKind::eNone;
             }
 
-            bool ReadField(const Coral::ManagedObject& object, const ScriptFieldInfo& field,
-                           void* value, String* text)
+            /// A blittable field's bytes as T. The buffer is the largest
+            /// field we marshal (Vector4), so a mismatched size can't overrun.
+            template <typename T>
+            T ReadRaw(const Coral::ManagedObject& object, std::string_view name)
             {
-                if (!object.IsValid() || field.Type == ScriptFieldType::eNone) return false;
-                std::string_view name(field.Name.Raw(), field.Name.Size());
-                if (field.Type == ScriptFieldType::eString)
-                {
-                    Coral::String managed{};
-                    object.GetFieldValueRaw(name, &managed);
-                    String copy = TakeString(managed);
-                    if (text) *text = Move(copy);
-                    return true;
-                }
+                static_assert(sizeof(T) <= 16);
                 alignas(8) u8 buffer[16]{};
                 object.GetFieldValueRaw(name, buffer);
-                std::memcpy(value, buffer, ScriptFieldSize(field.Type));
-                return true;
+                T value{};
+                std::memcpy(&value, buffer, sizeof(T));
+                return value;
             }
-            bool WriteField(const Coral::ManagedObject& object, StringView name,
-                            ScriptFieldType type, const void* value, StringView text)
+            template <typename T>
+            void WriteRaw(const Coral::ManagedObject& object,
+                          std::string_view name, const T& value)
             {
-                if (!object.IsValid() || type == ScriptFieldType::eNone) return false;
-                std::string_view fieldName(name.Raw(), name.Size());
-                if (type == ScriptFieldType::eString)
-                {
-                    Coral::String managed
-                        = Coral::String::New(std::string_view(text.Raw(), text.Size()));
-                    object.SetFieldValueRaw(fieldName, &managed);
-                    Coral::String::Free(managed);
-                    return true;
-                }
+                static_assert(sizeof(T) <= 16);
                 alignas(8) u8 buffer[16]{};
-                std::memcpy(buffer, value, ScriptFieldSize(type));
-                object.SetFieldValueRaw(fieldName, buffer);
-                return true;
+                std::memcpy(buffer, &value, sizeof(T));
+                object.SetFieldValueRaw(name, buffer);
+            }
+
+            bool ReadField(const Coral::ManagedObject& object,
+                           const FieldInfo& field, ScriptValue& out)
+            {
+                if (!object.IsValid()) return false;
+                std::string_view name(field.Name.Raw(), field.Name.Size());
+                switch (field.Kind)
+                {
+                    // Bools marshal as 32-bit.
+                    case ValueKind::eBool:
+                        out = ReadRaw<i32>(object, name) != 0;
+                        return true;
+                    case ValueKind::eInt32:
+                        out = ReadRaw<i32>(object, name);
+                        return true;
+                    case ValueKind::eUInt32:
+                        out = ReadRaw<u32>(object, name);
+                        return true;
+                    case ValueKind::eInt64:
+                        out = ReadRaw<i64>(object, name);
+                        return true;
+                    case ValueKind::eFloat:
+                        out = ReadRaw<f32>(object, name);
+                        return true;
+                    case ValueKind::eDouble:
+                        out = ReadRaw<f64>(object, name);
+                        return true;
+                    case ValueKind::eVec2:
+                        out = ReadRaw<Math::Vec2>(object, name);
+                        return true;
+                    case ValueKind::eVec3:
+                        out = ReadRaw<Math::Vec3>(object, name);
+                        return true;
+                    case ValueKind::eVec4:
+                        out = ReadRaw<Math::Vec4>(object, name);
+                        return true;
+                    case ValueKind::eString:
+                    {
+                        Coral::String managed{};
+                        object.GetFieldValueRaw(name, &managed);
+                        out = TakeString(managed);
+                        return true;
+                    }
+                    default: return false;
+                }
+            }
+            bool WriteField(const Coral::ManagedObject& object,
+                            const FieldInfo& field, const ScriptValue& value)
+            {
+                if (!object.IsValid() || KindOf(value) != field.Kind)
+                    return false;
+                std::string_view name(field.Name.Raw(), field.Name.Size());
+                switch (field.Kind)
+                {
+                    case ValueKind::eBool:
+                        WriteRaw<i32>(object, name,
+                                      std::get<bool>(value) ? 1 : 0);
+                        return true;
+                    case ValueKind::eInt32:
+                        WriteRaw(object, name, std::get<i32>(value));
+                        return true;
+                    case ValueKind::eUInt32:
+                        WriteRaw(object, name, std::get<u32>(value));
+                        return true;
+                    case ValueKind::eInt64:
+                        WriteRaw(object, name, std::get<i64>(value));
+                        return true;
+                    case ValueKind::eFloat:
+                        WriteRaw(object, name, std::get<f32>(value));
+                        return true;
+                    case ValueKind::eDouble:
+                        WriteRaw(object, name, std::get<f64>(value));
+                        return true;
+                    case ValueKind::eVec2:
+                        WriteRaw(object, name, std::get<Math::Vec2>(value));
+                        return true;
+                    case ValueKind::eVec3:
+                        WriteRaw(object, name, std::get<Math::Vec3>(value));
+                        return true;
+                    case ValueKind::eVec4:
+                        WriteRaw(object, name, std::get<Math::Vec4>(value));
+                        return true;
+                    case ValueKind::eString:
+                    {
+                        const String& text    = std::get<String>(value);
+                        Coral::String managed = Coral::String::New(
+                            std::string_view(text.Raw(), text.Size()));
+                        object.SetFieldValueRaw(name, &managed);
+                        Coral::String::Free(managed);
+                        return true;
+                    }
+                    default: return false;
+                }
             }
 
             void BuildClasses()
@@ -157,13 +245,17 @@ namespace Vortex
                     if (!type || !type.IsSubclassOf(actorType)) continue;
 
                     ScriptClassInfo info;
-                    info.FullName = TakeString(type.GetFullName());
+                    info.Backend    = "csharp";
+                    info.FullName   = TakeString(type.GetFullName());
                     StringView full = info.FullName.View();
                     usize      dot  = full.Size();
                     while (dot > 0 && full[dot - 1] != '.') --dot;
-                    info.Namespace = dot > 0 ? String(full.Substr(0, dot - 1)) : String{};
-                    info.Name      = String(full.Substr(dot));
-                    if (auto& base = const_cast<Coral::Type&>(type).GetBaseType(); base)
+                    info.Namespace
+                        = dot > 0 ? String(full.Substr(0, dot - 1)) : String{};
+                    info.Name = String(full.Substr(dot));
+                    if (auto& base
+                        = const_cast<Coral::Type&>(type).GetBaseType();
+                        base)
                         info.BaseName = TakeString(base.GetFullName());
 
                     // One throwaway instance tells the field initializers'
@@ -171,62 +263,30 @@ namespace Vortex
                     Coral::ManagedObject probe = type.CreateInstance();
                     for (auto& field : type.GetFields())
                     {
-                        if (field.GetAccessibility() != Coral::TypeAccessibility::Public)
+                        if (field.GetAccessibility()
+                            != Coral::TypeAccessibility::Public)
                             continue;
-                        ScriptFieldInfo entry;
-                        entry.Name = TakeString(field.GetName());
+                        FieldInfo entry;
+                        entry.Name     = TakeString(field.GetName());
                         bool inherited = false;
                         for (const auto& name : actorFields)
                             inherited = inherited || name == entry.Name;
                         if (inherited) continue;
-                        entry.TypeName = TakeString(field.GetType().GetFullName());
-                        entry.Type     = FieldTypeOf(entry.TypeName);
-                        ReadField(probe, entry, entry.Default, &entry.DefaultText);
+                        entry.TypeName
+                            = TakeString(field.GetType().GetFullName());
+                        entry.Kind = KindOfTypeName(entry.TypeName);
+                        if (!ReadField(probe, entry, entry.Default))
+                            entry.Default = DefaultValue(entry.Kind);
                         info.Fields.PushBack(Move(entry));
                     }
                     if (probe.IsValid()) probe.Destroy();
                     s_Classes.PushBack(Move(info));
                 }
-                Prism::Sort(s_Classes.begin(), s_Classes.end(),
-                            [](const ScriptClassInfo& a, const ScriptClassInfo& b)
-                            { return a.FullName.Compare(b.FullName) < 0; });
+                Prism::Sort(
+                    s_Classes.begin(), s_Classes.end(),
+                    [](const ScriptClassInfo& a, const ScriptClassInfo& b)
+                    { return a.FullName.Compare(b.FullName) < 0; });
             }
-
-            void MessageCallback(stdstr_view message, Coral::MessageLevel level)
-            {
-                switch (level)
-                {
-                    case Coral::MessageLevel::Trace:
-                        VtCoreTrace("Coral: {}", message);
-                        break;
-                    case Coral::MessageLevel::Info:
-                        VtCoreInfo("Coral: {}", message);
-                        break;
-                    case Coral::MessageLevel::Warning:
-                        VtCoreWarn("Coral: {}", message);
-                        break;
-                    case Coral::MessageLevel::Error:
-                        VtCoreError("Coral: {}", message);
-                        break;
-
-                    default:
-                        VtCoreError("Coral: Unknown log level, payload => {}",
-                                    message);
-                }
-            }
-
-            void ExceptionCallback(stdstr_view inMessage)
-            {
-                VtCoreError("ScriptEngine: Unhandled native exception => {}",
-                            inMessage);
-            }
-
-            struct Transform
-            {
-                glm::vec3 Translation = glm::vec3(0.0f);
-                glm::vec3 Rotation    = glm::vec3(0.0f);
-                glm::vec3 Scale       = glm::vec3(1.0f);
-            };
 
             // Actor ID parameters are u64: C# passes a ulong.
 
@@ -243,8 +303,9 @@ namespace Vortex
                     return;
 
                 auto it = s_CreateComponentFuncs.Find(type.GetTypeId());
-                VtICallValidateVoid(it != s_CreateComponentFuncs.end(),
-                                    "component type isn't registered with the engine");
+                VtICallValidateVoid(
+                    it != s_CreateComponentFuncs.end(),
+                    "component type isn't registered with the engine");
                 it->Value(actor);
             }
 
@@ -256,8 +317,9 @@ namespace Vortex
                 VtICallValidate(type, false, "invalid component type");
 
                 auto it = s_HasComponentFuncs.Find(type.GetTypeId());
-                VtICallValidate(it != s_HasComponentFuncs.end(), false,
-                                "component type isn't registered with the engine");
+                VtICallValidate(
+                    it != s_HasComponentFuncs.end(), false,
+                    "component type isn't registered with the engine");
                 return it->Value(actor);
             }
 
@@ -274,8 +336,9 @@ namespace Vortex
                     return false;
 
                 auto it = s_RemoveComponentFuncs.Find(type.GetTypeId());
-                VtICallValidate(it != s_RemoveComponentFuncs.end(), false,
-                                "component type isn't registered with the engine");
+                VtICallValidate(
+                    it != s_RemoveComponentFuncs.end(), false,
+                    "component type isn't registered with the engine");
                 it->Value(actor);
                 return true;
             }
@@ -286,6 +349,7 @@ namespace Vortex
                 return Coral::String::New(tag.Name.Raw());
             }
 
+            //TODO(v1tr10l7): use actor ref
             void TagComponent_SetTag(u64 entityID, Coral::String inTag)
             {
                 VtICallGetComponent(TagComponent, tag, entityID, );
@@ -299,7 +363,7 @@ namespace Vortex
             /// checks for it): ID 0 is a valid actor.
             constexpr u64 kNoActor = ~0ull;
 
-            u64 Scene_FindActorByTag(Coral::String inTag)
+            u64           Scene_FindActorByTag(Coral::String inTag)
             {
                 VtICallValidatePointer(inTag.Data(), kNoActor);
                 VtICallGetScene(scene, kNoActor);
@@ -318,7 +382,8 @@ namespace Vortex
                 Scene* scene = Scene::Active();
                 if (!scene || entityID > std::numeric_limits<u32>::max())
                     return false;
-                return scene->Registry().valid(static_cast<entt::entity>(entityID));
+                return scene->Registry().valid(
+                    static_cast<entt::entity>(entityID));
             }
 
             // CameraComponent -----------------------------------------------
@@ -360,16 +425,19 @@ namespace Vortex
             {
                 VtICallValidatePointerVoid(inData);
                 VtICallValidateEnum(inData->Projection, 2, );
-                VtICallValidateVoid(inData->FieldOfView > 0.0f && inData->FieldOfView < 180.0f,
+                VtICallValidateVoid(inData->FieldOfView > 0.0f
+                                        && inData->FieldOfView < 180.0f,
                                     "field of view {} is outside (0, 180)",
                                     inData->FieldOfView);
                 VtICallValidateVoid(inData->OrthographicSize > 0.0f,
                                     "orthographic size {} isn't positive",
                                     inData->OrthographicSize);
                 VtICallValidateVoid(inData->AspectRatio > 0.0f,
-                                    "aspect ratio {} isn't positive", inData->AspectRatio);
+                                    "aspect ratio {} isn't positive",
+                                    inData->AspectRatio);
                 VtICallGetComponent(CameraComponent, camera, entityID, );
-                camera.Projection       = static_cast<ProjectionType>(inData->Projection);
+                camera.Projection
+                    = static_cast<ProjectionType>(inData->Projection);
                 camera.FieldOfView      = inData->FieldOfView;
                 camera.PerspectiveNear  = inData->PerspectiveNear;
                 camera.PerspectiveFar   = inData->PerspectiveFar;
@@ -379,98 +447,6 @@ namespace Vortex
                 camera.Primary          = inData->Primary != 0;
                 camera.FixedAspectRatio = inData->FixedAspectRatio != 0;
                 camera.AspectRatio      = inData->AspectRatio;
-            }
-
-            void TransformComponent_SetTranslation(u64       entityID,
-                                                   glm::vec3 inTranslation);
-
-            void TransformComponent_SetRotation(u64        entityID,
-                                                glm::vec3* inRotation);
-
-            void TransformComponent_GetTransform(u64        entityID,
-                                                 Transform* outTransform)
-            {
-                VtICallValidatePointerVoid(outTransform);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                outTransform->Translation = tc.Translation;
-                outTransform->Rotation    = tc.RotationEuler();
-                outTransform->Scale       = tc.Scale;
-            }
-
-            void TransformComponent_SetTransform(u64        entityID,
-                                                 Transform* inTransform)
-            {
-                VtICallValidatePointerVoid(inTransform);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                // call TransformComponent_Set... methods so that
-                // SetTransform(transform) behaves the same way as setting
-                // individual components.
-                TransformComponent_SetTranslation(entityID,
-                                                  inTransform->Translation);
-                TransformComponent_SetRotation(entityID,
-                                               &inTransform->Rotation);
-                tc.Scale = inTransform->Scale;
-            }
-
-            void TransformComponent_GetTranslation(u64        entityID,
-                                                   glm::vec3* outTranslation)
-            {
-                VtICallValidatePointerVoid(outTranslation);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                *outTranslation = tc.Translation;
-            }
-
-            void TransformComponent_SetTranslation(u64       entityID,
-                                                   glm::vec3 inTranslation)
-            {
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                tc.Translation = inTranslation;
-            }
-
-            void TransformComponent_GetRotation(u64        entityID,
-                                                glm::vec3* outRotation)
-            {
-                VtICallValidatePointerVoid(outRotation);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                *outRotation = tc.RotationEuler();
-            }
-
-            void TransformComponent_SetRotation(u64        entityID,
-                                                glm::vec3* inRotation)
-            {
-                VtICallValidatePointerVoid(inRotation);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                tc.SetRotationEuler(*inRotation);
-            }
-
-            void TransformComponent_GetRotationQuat(u64        entityID,
-                                                    glm::quat* outRotation)
-            {
-                VtICallValidatePointerVoid(outRotation);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                *outRotation = tc.Rotation;
-            }
-
-            void TransformComponent_SetRotationQuat(u64        entityID,
-                                                    glm::quat* inRotation)
-            {
-                VtICallValidatePointerVoid(inRotation);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                tc.Rotation = *inRotation;
-            }
-
-            void TransformComponent_GetScale(u64 entityID, glm::vec3* outScale)
-            {
-                VtICallValidatePointerVoid(outScale);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                *outScale = tc.Scale;
-            }
-
-            void TransformComponent_SetScale(u64 entityID, glm::vec3* inScale)
-            {
-                VtICallValidatePointerVoid(inScale);
-                VtICallGetComponent(TransformComponent, tc, entityID, );
-                tc.Scale = *inScale;
             }
 
             u64 Window_GetMain()
@@ -509,11 +485,9 @@ namespace Vortex
             /// There's only one viewport so far: its handle is the address of
             /// the engine-owned record, stable for the engine's lifetime.
             u64 MainViewportHandle()
-            {
-                return reinterpret_cast<u64>(&s_MainViewport);
-            }
+            { return reinterpret_cast<u64>(&s_MainViewport); }
 
-            u64 Viewport_GetMain() { return MainViewportHandle(); }
+            u64  Viewport_GetMain() { return MainViewportHandle(); }
             void Viewport_GetData(u64 handle, ViewportData* outData)
             {
                 VtICallValidatePointerVoid(outData);
@@ -521,15 +495,16 @@ namespace Vortex
                                     "unknown viewport handle {}", handle);
 
                 ScriptViewportInfo viewport = MainViewport();
-                outData->X            = viewport.X;
-                outData->Y            = viewport.Y;
-                outData->Width        = viewport.Width;
-                outData->Height       = viewport.Height;
-                outData->IsHovered    = viewport.Hovered ? 1u : 0u;
-                outData->IsFocused    = viewport.Focused ? 1u : 0u;
+                outData->X                  = viewport.X;
+                outData->Y                  = viewport.Y;
+                outData->Width              = viewport.Width;
+                outData->Height             = viewport.Height;
+                outData->IsHovered          = viewport.Hovered ? 1u : 0u;
+                outData->IsFocused          = viewport.Focused ? 1u : 0u;
             }
 
-            void Renderer2D_DrawQuads(const glm::mat4* transforms, const glm::vec4* colors, i32 count)
+            void Renderer2D_DrawQuads(const glm::mat4* transforms,
+                                      const glm::vec4* colors, i32 count)
             {
                 VtICallValidateVoid(count >= 0, "negative count {}", count);
                 if (count == 0) return;
@@ -604,18 +579,21 @@ namespace Vortex
                 if (!scene->Physics()) return;
 
                 RaycastHit hit{};
-                f32 origin[3]    = {inOrigin->x, inOrigin->y, inOrigin->z};
-                f32 direction[3] = {inDirection->x, inDirection->y, inDirection->z};
-                if (!scene->Physics()->Raycast(origin, direction, maxDistance, hit,
+                f32        origin[3] = {inOrigin->x, inOrigin->y, inOrigin->z};
+                f32        direction[3]
+                    = {inDirection->x, inDirection->y, inDirection->z};
+                if (!scene->Physics()->Raycast(origin, direction, maxDistance,
+                                               hit,
                                                static_cast<u32>(ignoredActor)))
                     return;
 
                 *outResult = true;
                 // outHit is optional: null when the script only wants a bool.
                 if (!outHit) return;
-                outHit->ActorID  = hit.Entity;
-                outHit->Position = {hit.Position[0], hit.Position[1], hit.Position[2]};
-                outHit->Normal   = {hit.Normal[0], hit.Normal[1], hit.Normal[2]};
+                outHit->ActorID = hit.Entity;
+                outHit->Position
+                    = {hit.Position[0], hit.Position[1], hit.Position[2]};
+                outHit->Normal = {hit.Normal[0], hit.Normal[1], hit.Normal[2]};
                 outHit->Distance = hit.Distance;
             }
             /// Lets Actor.Has/Create/RemoveComponent<T>() reach component T
@@ -630,15 +608,15 @@ namespace Vortex
                                managedName);
                     return;
                 }
-                auto id                    = type.GetTypeId();
-                s_HasComponentFuncs[id]    = [](Actor& actor)
-                { return actor.HasComponent<T>(); };
+                auto id = type.GetTypeId();
+                s_HasComponentFuncs[id]
+                    = [](Actor& actor) { return actor.HasComponent<T>(); };
                 s_CreateComponentFuncs[id] = [](Actor& actor)
                 {
                     if (!actor.HasComponent<T>()) actor.AddComponent<T>();
                 };
-                s_RemoveComponentFuncs[id] = [](Actor& actor)
-                { actor.RemoveComponent<T>(); };
+                s_RemoveComponentFuncs[id]
+                    = [](Actor& actor) { actor.RemoveComponent<T>(); };
             }
 
             void RegisterComponents()
@@ -647,57 +625,71 @@ namespace Vortex
                 s_CreateComponentFuncs.Clear();
                 s_RemoveComponentFuncs.Clear();
                 RegisterComponent<TagComponent>("Vortex.TagComponent");
-                RegisterComponent<TransformComponent>("Vortex.TransformComponent");
+                RegisterComponent<TransformComponent>(
+                    "Vortex.TransformComponent");
                 RegisterComponent<CameraComponent>("Vortex.CameraComponent");
-                RegisterComponent<RigidBodyComponent>("Vortex.RigidBodyComponent");
-                RegisterComponent<BoxColliderComponent>("Vortex.BoxColliderComponent");
+                RegisterComponent<RigidBodyComponent>(
+                    "Vortex.RigidBodyComponent");
+                RegisterComponent<BoxColliderComponent>(
+                    "Vortex.BoxColliderComponent");
                 RegisterComponent<SphereColliderComponent>(
                     "Vortex.SphereColliderComponent");
             }
         } // namespace
+
+        bool VT_SCRIPT_API Load();
+        void VT_SCRIPT_API Unload();
+
         void VT_SCRIPT_API Initialize()
         {
             VtCoreAssertMsg(!s_Initialized, "ScriptEngine already initialized");
 
             VtCoreTrace("ScriptEngine: Initializing...");
-            Coral::HostSettings settings;
-            // TODO(v1tr10l7): Configurable path?
-            settings.CoralDirectory
-                = (stdfs::current_path() / "DotNet").string();
-            settings.MessageCallback   = MessageCallback;
-            settings.ExceptionCallback = ExceptionCallback;
-            auto status                = s_HostInstance.Initialize(settings);
+            auto backend = ScriptBackendRegistry::Register(
+                CreateScope<CoralScriptBackend>());
+            backend->Initialize();
+            s_Initialized = true;
 
-            if (status != Coral::CoralInitStatus::Success)
-            {
-                VtCoreError("Failed to initialize coral, error => {}",
-                            StringUtils::ToString(status));
-                return;
-            }
+            Load();
+        }
 
-            s_LoadContext
-                = s_HostInstance.CreateAssemblyLoadContext("VortexLoadContext");
+        void VT_SCRIPT_API Shutdown()
+        {
+            if (!s_Initialized) return;
+            VtCoreTrace("ScriptEngine: Shutting down...");
 
-            constexpr StringView coreAssemblyPath
-                = "DotNet/Vortex-ScriptCore.dll";
-            s_CoreAssembly
-                = &s_LoadContext.LoadAssembly(coreAssemblyPath.Raw());
-            // No app assembly yet (a project whose scripts were never built)
-            // is fine: the engine runs without scripts until a build loads one.
-            s_AppAssembly = nullptr;
-            if (stdfs::exists(stdfs::path(s_AppAssemblyPath.Raw())))
-            {
-                auto& app = s_LoadContext.LoadAssembly(s_AppAssemblyPath.Raw());
-                if (app.GetLoadStatus() == Coral::AssemblyLoadStatus::Success)
-                    s_AppAssembly = &app;
-                else
-                    VtCoreErrorTag("Script", "Can't load the script assembly '{}'",
-                                   s_AppAssemblyPath);
-            }
-            else
-                VtCoreWarnTag("Script", "No script assembly at '{}' (not built yet?)",
-                              s_AppAssemblyPath);
+            Unload();
+            ScriptBackendRegistry::Find("csharp")->Shutdown();
+            s_Initialized = false;
+        }
+        bool Load()
+        {
+            if (s_Loaded) return false;
+            auto coralBackend = reinterpret_cast<CoralScriptBackend*>(
+                ScriptBackendRegistry::Find("csharp"));
+            coralBackend->Load();
+            s_CoreAssembly = coralBackend->m_CoreAssembly;
+            s_AppAssembly = coralBackend->m_AppAssembly;
+
             ScriptGlue::RegisterAll(*s_CoreAssembly);
+
+            ScriptAPI::RegisterTransform();
+
+            auto HasThunk = [](const FunctionInfo& fn) -> bool {
+                if (!fn.NativeThunk || fn.Return == ValueKind::eString) return false;
+                for (const auto& param : fn.Params)
+                    if (param.Kind == ValueKind::eString) return false;
+
+                return true;
+            };
+            for (const auto& fn : Reflection::Functions())
+            {
+                if (!HasThunk(fn)) continue;
+                std::string field = fn.Name.Raw();
+                std::ranges::replace(field, '.', '_');
+
+                s_CoreAssembly->AddInternalCall("Vortex.Native", field, fn.NativeThunk);
+            }
 
             VtICallRegister(*s_CoreAssembly, Actor_CreateComponent);
             VtICallRegister(*s_CoreAssembly, Actor_HasComponent);
@@ -708,16 +700,6 @@ namespace Vortex
             VtICallRegister(*s_CoreAssembly, Scene_IsActorValid);
             VtICallRegister(*s_CoreAssembly, CameraComponent_GetData);
             VtICallRegister(*s_CoreAssembly, CameraComponent_SetData);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_GetTransform);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_SetTransform);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_GetTranslation);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_SetTranslation);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_GetRotation);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_SetRotation);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_GetScale);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_SetScale);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_GetRotationQuat);
-            VtICallRegister(*s_CoreAssembly, TransformComponent_SetRotationQuat);
 
             VtICallRegister(*s_CoreAssembly, Window_GetMain);
             VtICallRegister(*s_CoreAssembly, Window_GetWidth);
@@ -726,34 +708,34 @@ namespace Vortex
             VtICallRegister(*s_CoreAssembly, Viewport_GetData);
 
             VtICallRegister(*s_CoreAssembly, Renderer2D_DrawQuads);
-            VtICallRegister(*s_CoreAssembly, RigidBodyComponent_GetLinearVelocity);
-            VtICallRegister(*s_CoreAssembly, RigidBodyComponent_SetLinearVelocity);
+            VtICallRegister(*s_CoreAssembly,
+                            RigidBodyComponent_GetLinearVelocity);
+            VtICallRegister(*s_CoreAssembly,
+                            RigidBodyComponent_SetLinearVelocity);
             VtICallRegister(*s_CoreAssembly, RigidBodyComponent_AddForce);
             VtICallRegister(*s_CoreAssembly, Physics_Raycast);
             s_CoreAssembly->UploadInternalCalls();
             RegisterComponents();
-            s_Initialized  = true;
+            s_Loaded       = true;
             s_ClassesBuilt = false;
             ++s_Generation;
+
+            return s_Loaded;
         }
-
-        void VT_SCRIPT_API Shutdown()
+        void Unload()
         {
-            if (!s_Initialized) return;
-            VtCoreTrace("ScriptEngine: Shutting down...");
+            if (!s_Loaded) return;
 
-            s_HostInstance.UnloadAssemblyLoadContext(s_LoadContext);
-            Coral::GC::Collect();
-            Coral::GC::WaitForPendingFinalizers();
+            auto coralBackend = reinterpret_cast<CoralScriptBackend*>(
+                ScriptBackendRegistry::Find("csharp"));
+            coralBackend->Unload();
 
-            s_LoadContext = {};
-            s_HostInstance.Shutdown();
-            s_Initialized  = false;
-            s_CoreAssembly = nullptr;
-            s_AppAssembly  = nullptr;
+            s_CoreAssembly              = nullptr;
+            s_AppAssembly               = nullptr;
             s_Classes.Clear();
             s_ClassesBuilt = false;
             ++s_Generation;
+            s_Loaded = false;
         }
 
         bool VT_SCRIPT_API ReloadAssembly()
@@ -761,8 +743,10 @@ namespace Vortex
             VtCoreInfo("Reloading script assembly: {}", s_AppAssemblyPath);
 
             ClearScriptInstances();
-            Shutdown();
-            Initialize();
+            // FIXME(v1tr10l7): i think it shouldn't do a full Shutdown() +
+            // Initialize()
+            Unload();
+            Load();
 
             // TODO(v1tr10l7): Restore Script Instances
 
@@ -800,11 +784,13 @@ namespace Vortex
 
             instance->InvokeOnCreate();
         }
-        void VT_SCRIPT_API OnCreateEntity(u64 entityID, const ScriptComponent& script)
+        void VT_SCRIPT_API OnCreateEntity(u64                    entityID,
+                                          const ScriptComponent& script)
         {
             if (!s_Initialized || !s_AppAssembly || !s_CoreAssembly) return;
-            auto& scriptType = s_AppAssembly->GetLocalType(script.ClassName.Raw());
-            auto& actorType  = s_CoreAssembly->GetLocalType("Vortex.Actor");
+            auto& scriptType
+                = s_AppAssembly->GetLocalType(script.ClassName.Raw());
+            auto& actorType = s_CoreAssembly->GetLocalType("Vortex.Actor");
             if (!scriptType || !scriptType.IsSubclassOf(actorType))
             {
                 VtCoreError("Class {} does not derive from Vortex.Actor",
@@ -817,14 +803,13 @@ namespace Vortex
             // Edited fields, if the class still has them with the same type.
             if (const auto* info = FindClass(script.ClassName))
             {
-                for (const auto& value : script.Fields)
+                for (const auto& saved : script.Fields)
                 {
-                    for (const auto& field : info->Fields)
-                    {
-                        if (field.Name != value.Name || field.Type != value.Type) continue;
-                        WriteField(instance->ManagedObject(), field.Name, field.Type,
-                                   value.Data, value.Text);
-                    }
+                    // WriteField skips a value whose kind is no longer the
+                    // field's.
+                    if (const FieldInfo* field = info->FindField(saved.Name))
+                        WriteField(instance->ManagedObject(), *field,
+                                   ToScriptValue(saved));
                 }
             }
             instance->InvokeOnCreate();
@@ -901,14 +886,11 @@ namespace Vortex
         }
 
         bool VT_SCRIPT_API IsLoaded()
-        {
-            return s_Initialized && s_AppAssembly != nullptr;
-        }
-        StringView VT_SCRIPT_API AppAssemblyPath() { return s_AppAssemblyPath.View(); }
+        { return s_Initialized && s_AppAssembly != nullptr; }
+        StringView VT_SCRIPT_API AppAssemblyPath()
+        { return s_AppAssemblyPath.View(); }
         void VT_SCRIPT_API SetAppAssemblyPath(StringView path)
-        {
-            s_AppAssemblyPath = String(path);
-        }
+        { s_AppAssemblyPath = String(path); }
         u64 VT_SCRIPT_API Generation() { return s_Generation; }
 
         const Vector<ScriptClassInfo>& VT_SCRIPT_API Classes()
@@ -928,20 +910,21 @@ namespace Vortex
             auto it = s_EntityInstances.Find(entityID);
             return it != s_EntityInstances.end() && it->Value;
         }
-        bool VT_SCRIPT_API GetInstanceField(u64 entityID, const ScriptFieldInfo& field,
-                                            void* value, String* text)
+        bool VT_SCRIPT_API GetInstanceField(u64              entityID,
+                                            const FieldInfo& field,
+                                            ScriptValue&     out)
         {
             auto it = s_EntityInstances.Find(entityID);
             if (it == s_EntityInstances.end() || !it->Value) return false;
-            return ReadField(it->Value->ManagedObject(), field, value, text);
+            return ReadField(it->Value->ManagedObject(), field, out);
         }
-        bool VT_SCRIPT_API SetInstanceField(u64 entityID, const ScriptFieldInfo& field,
-                                            const void* value, StringView text)
+        bool VT_SCRIPT_API SetInstanceField(u64                entityID,
+                                            const FieldInfo&   field,
+                                            const ScriptValue& value)
         {
             auto it = s_EntityInstances.Find(entityID);
             if (it == s_EntityInstances.end() || !it->Value) return false;
-            return WriteField(it->Value->ManagedObject(), field.Name, field.Type, value,
-                              text);
+            return WriteField(it->Value->ManagedObject(), field, value);
         }
     }; // namespace ScriptEngine
 }; // namespace Vortex

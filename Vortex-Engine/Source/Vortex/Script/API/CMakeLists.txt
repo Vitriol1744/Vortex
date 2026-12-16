@@ -1,0 +1,22 @@
+#
+# Created by v1tr10l7 on 11.07.2026. Copyright (c) 2024-2026, Szymon Zemke
+# <v1tr10l7@proton.me>
+#
+# SPDX-License-Identifier: MIT
+#
+set (MODULE_NAME Vortex-ScriptApi)
+set (MODULE_TYPE STATIC)
+
+set (SOURCES
+    Components/Transform.cpp
+)
+
+vt_add_module(${MODULE_NAME}
+    SOURCES ${SOURCES}
+    TYPE ${MODULE_TYPE}
+    PUBLIC_LIBS Vortex-Modules Vortex-Core Vortex-Reflection Vortex-Scene
+)
+
+target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
+    Components/Transform.ixx
+)

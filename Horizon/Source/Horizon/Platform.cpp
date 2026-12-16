@@ -39,6 +39,7 @@ namespace Horizon
         }
     } // namespace
 
+    //TODO(v1tr10l7): Use vortex vfs layer for platform paths
     Path HomeDirectory()
     {
 #ifdef _WIN32
@@ -86,6 +87,7 @@ namespace Horizon
 #endif
     }
 
+    //TODO(v1tr10l7): move to vortex
     String HostPlatform()
     {
 #if defined(_WIN32)

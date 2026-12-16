@@ -30,6 +30,7 @@ function(vt_add_module TARGET_NAME)
 
     # Create library target
     add_library(${TARGET_NAME} ${TARGET_TYPE} ${ARG_SOURCES})
+    target_link_libraries(${TARGET_NAME} PRIVATE $<BUILD_INTERFACE:Vortex-Warnings>)
 
     # Hide symbols and enable pic
     set_target_properties(${TARGET_NAME} PROPERTIES

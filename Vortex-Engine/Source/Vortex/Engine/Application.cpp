@@ -22,6 +22,10 @@
 import Vortex.Audio;
 import Vortex.Physics;
 import Vortex.Renderer;
+import Vortex.Scene.SceneSystem;
+import Vortex.Script.CoralBackend;
+import Vortex.Script.ScriptBackendRegistry;
+import Vortex.Script.ScriptSceneSystem;
 
 namespace Vortex
 {
@@ -197,7 +201,11 @@ namespace Vortex
 
 #define BUILD_SCRIPT_ENGINE 1
 #if BUILD_SCRIPT_ENGINE
-        if (m_Subsystems.Scripting) ScriptEngine::Initialize();
+        if (m_Subsystems.Scripting) 
+        {
+            ScriptEngine::Initialize();
+            SceneSystemRegistry::Register<ScriptSceneSystem>();
+        }
 #endif
 
         m_AssetManager = CreateRef<RuntimeAssetManager>();
@@ -207,7 +215,11 @@ namespace Vortex
         VtProfileFunction();
         m_AssetManager.Reset();
 #if BUILD_SCRIPT_ENGINE
-        if (m_Subsystems.Scripting) ScriptEngine::Shutdown();
+        if (m_Subsystems.Scripting)
+        {
+            ScriptBackendRegistry::Clear();
+            ScriptEngine::Shutdown();
+        }
 #endif
 
         // GPU resources first (everything holding RHI objects), then the

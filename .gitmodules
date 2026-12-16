@@ -64,3 +64,6 @@
 [submodule "Vortex-Engine/vendor/miniaudio"]
 	path = Vortex-Engine/vendor/miniaudio
 	url = https://github.com/mackron/miniaudio.git
+[submodule "Vortex-Engine/vendor/imgui-node-editor"]
+	path = Vortex-Engine/vendor/imgui-node-editor
+	url = https://github.com/Vitriol1744/imgui-node-editor
