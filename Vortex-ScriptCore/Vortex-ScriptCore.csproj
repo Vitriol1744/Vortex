@@ -34,6 +34,7 @@
       <Compile Include="Source/Native/Native.Physics.cs" />
       <Compile Include="Source/Native/Native.Renderer.cs" />
       <Compile Include="Source/Native/Native.Scene.cs" />
+      <Compile Include="Source/Native/NativeStringView.cs" />
       <Compile Include="Source/Physics/Physics.cs" />
       <Compile Include="Source/Renderer/Renderer2D.cs" />
       <Compile Include="Source/Renderer/Viewport.cs" />

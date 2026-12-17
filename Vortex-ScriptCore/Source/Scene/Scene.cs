@@ -4,6 +4,8 @@
  *
  * SPDX-License-Identifier: MIT
  */
+using System;
+
 namespace Vortex
 {
     /// <summary>The active scene.</summary>
@@ -16,7 +18,13 @@ namespace Vortex
         public static Actor? FindActorByTag(string tag)
         {
             ulong id;
-            unsafe { id = Native.Scene_FindActorByTag(tag); }
+            unsafe 
+            { 
+
+                Span<byte> utf8 = NativeStringView.Encode(tag, stackalloc byte[NativeStringView.StackLimit]);
+                fixed (byte* data = utf8)
+                    Native.Scene_FindActorByTag(new NativeStringView(data, utf8.Length), &id);
+            }
             return id == NoActor ? null : new Actor(id);
         }
     }

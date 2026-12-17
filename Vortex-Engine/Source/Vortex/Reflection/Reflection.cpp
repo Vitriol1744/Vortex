@@ -33,7 +33,8 @@ namespace Vortex
             static auto* structs = new Vector<StructInfo>();
             return *structs;
         }
-        u64 s_Generation = 0;
+        u64   s_Generation         = 0;
+        usize s_RegistrationErrors = 0;
 
         constexpr const char* kKindNames[] = {
             "None",    "bool",    "int",        "uint", "ulong",   "long",  "float", "double",
@@ -254,13 +255,24 @@ namespace Vortex
     {
         void RegisterFunction(FunctionInfo info)
         {
-            ++s_Generation;
             for (auto& existing : FunctionList())
             {
                 if (existing.Name != info.Name) continue;
+                // Same Invoke means the same C++ function (Binder<Fn> is one
+                // instantiation per Fn): re-registered on reload, fine.
+                if (existing.Invoke != info.Invoke)
+                {
+                    VtCoreErrorTag("Reflection",
+                                   "Register '{}': name is already taken by another function",
+                                   info.Name);
+                    ++s_RegistrationErrors;
+                    return;
+                }
+                ++s_Generation;
                 existing = Move(info);
                 return;
             }
+            ++s_Generation;
             FunctionList().PushBack(Move(info));
         }
 
@@ -274,6 +286,9 @@ namespace Vortex
         const Vector<FunctionInfo>& Functions() { return FunctionList(); }
         u64                         Generation() { return s_Generation; }
 
+        usize RegistrationErrors() { return s_RegistrationErrors; }
+        void  ResetRegistrationErrors() { s_RegistrationErrors = 0; }
+
         void RegisterStructInfo(StructInfo info)
         {
             for (auto& existing : StructList())
@@ -284,6 +299,7 @@ namespace Vortex
                     VtCoreErrorTag("Reflection",
                                    "RegisterStruct '{}': id {} is taken by '{}' (rename one)",
                                    info.Name, info.Id, existing.Name);
+                    ++s_RegistrationErrors;
                     return;
                 }
                 ++s_Generation;
@@ -337,10 +353,17 @@ namespace Vortex
 
         namespace Detail
         {
+            String& StringReturnSlot()
+            {
+                thread_local String slot;
+                return slot;
+            }
+
             void ReportParamCountMismatch(StringView function, usize expected, usize given)
             {
                 VtCoreErrorTag("Reflection", "Register '{}': {} parameter names for {} parameters",
                                function, given, expected);
+                ++s_RegistrationErrors;
             }
         } // namespace Detail
     } // namespace Reflection

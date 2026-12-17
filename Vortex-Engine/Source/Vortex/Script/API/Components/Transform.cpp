@@ -4,15 +4,11 @@
  *
  * SPDX-License-Identifier: MIT
  */
-module;
-
 #include <Vortex/Core/Math/Vector.hpp>
 #include <Vortex/Scene/Actor.hpp>
 #include <Vortex/Scene/Components.hpp>
 #include <Vortex/Script/API/Export.hpp>
 #include <Vortex/Script/Glue/ICall.hpp>
-
-module Vortex.Script.API.Components.Transform;
 
 import Vortex.Reflection.Reflection;
 
@@ -91,7 +87,7 @@ namespace Vortex::ScriptAPI
 
     };
 
-    bool VT_SCRIPT_API_API RegisterTransform()
+    void VT_SCRIPT_API_API RegisterTransform()
     {
         Reflection::RegisterStruct<TransformData>({
             Reflection::Field(&TransformData::Translation, "Translation"),
@@ -111,7 +107,5 @@ namespace Vortex::ScriptAPI
         // `Transform* out` (get), what Native.Components.cs already declares.
         Reflection::Register<&GetTransform>("TransformComponent.GetTransform", {"actor"}, true);
         Reflection::Register<&SetTransform>("TransformComponent.SetTransform", {"actor", "transform"});
-
-        return true;
     }
 };

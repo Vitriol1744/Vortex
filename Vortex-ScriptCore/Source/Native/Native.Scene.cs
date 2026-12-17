@@ -11,9 +11,11 @@ namespace Vortex
     internal static unsafe partial class Native
     {
 #pragma warning disable CS0649
-        internal static delegate* unmanaged<NativeString, ulong> Scene_FindActorByTag;
+        internal static delegate* unmanaged<NativeStringView, ulong*, void> Scene_FindActorByTag;
         internal static delegate* unmanaged<NativeArray<ulong>> Scene_GetActors;
-        internal static delegate* unmanaged<ulong, bool> Scene_IsActorValid;
+        //NOTE(v1tr10l7): out-pointer avoids bool size mismatch. When bool is the return type of a delegate*
+        // unmanaged, .NET can marshal it as a 4-byte Win32 BOOL, while C++ bool is 1 byte.
+        internal static delegate* unmanaged<ulong, bool*, void> Scene_IsActorValid;
         internal static delegate* unmanaged<NativeString, ulong> Scene_CreateActor;
         internal static delegate* unmanaged<ulong, void> Scene_DestroyActor;
         internal static delegate* unmanaged<ulong, void> Scene_DestroyAllChildren;

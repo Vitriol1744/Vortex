@@ -313,7 +313,9 @@ export extern "C++"
 
         namespace Reflection
         {
-            /// Same name again replaces the earlier entry.
+            /// Same name and same C++ function again (a reload) replaces the
+            /// earlier entry. Same name, different function is a mistake: it is
+            /// refused and counted in RegistrationErrors().
             VT_REFLECTION_API void                        RegisterFunction(FunctionInfo info);
             VT_REFLECTION_API const FunctionInfo*         FindFunction(StringView name);
             VT_REFLECTION_API const Vector<FunctionInfo>& Functions();
@@ -322,12 +324,28 @@ export extern "C++"
             VT_REFLECTION_API u64                         Generation();
 
             /// Same id again replaces the earlier entry. A struct with a
-            /// different name whose id is taken (hash collision) is refused
-            /// and logged. Prefer RegisterStruct<T>.
+            /// different name whose id is taken (hash collision) is refused,
+            /// logged and counted in RegistrationErrors(). Prefer
+            /// RegisterStruct<T>.
             VT_REFLECTION_API void                      RegisterStructInfo(StructInfo info);
             VT_REFLECTION_API const StructInfo*         FindStruct(u32 id);
             VT_REFLECTION_API const StructInfo*         FindStruct(StringView name);
             VT_REFLECTION_API const Vector<StructInfo>& Structs();
+
+            /// Registration mistakes (wrong parameter-name count, a name or
+            /// struct id taken by something else) are bugs in the binding
+            /// code, not runtime failures: each one is logged where it
+            /// happens, the offending entry is left out, and the count goes
+            /// up so the caller can check once after registering everything:
+            ///
+            ///   Reflection::ResetRegistrationErrors();
+            ///   ScriptAPI::RegisterComponents();
+            ///   if (usize errors = Reflection::RegistrationErrors()) ...
+            ///
+            /// Errors never reset on their own: reset before each pass so a
+            /// reload doesn't count the same mistakes twice.
+            VT_REFLECTION_API usize RegistrationErrors();
+            VT_REFLECTION_API void  ResetRegistrationErrors();
 
             /// Checks arity, kinds and struct types (logs and returns
             /// monostate on a mismatch), then calls `fn.Invoke`.
@@ -424,9 +442,20 @@ export extern "C++"
                 RegisterStructInfo(Move(info));
             }
 
+            /// How a String crosses the C ABI: UTF-8, not null-terminated,
+            /// so always read Size bytes. Mirrors `Vortex.NativeStringView` in
+            /// Vortex-ScriptCore. A String parameter arrives as one, a String
+            /// result is written to the thunk's `AbiString* out`.
+            struct AbiString
+            {
+                const char* Data = nullptr;
+                u64         Size = 0;
+            };
+
             namespace Detail
             {
                 /// Out of line so the exported template needs no macros.
+                /// Logs and counts in RegistrationErrors().
                 VT_REFLECTION_API void ReportParamCountMismatch(StringView function,
                                                                 usize expected, usize given);
 
@@ -439,15 +468,31 @@ export extern "C++"
                     = ReflectedStruct<RemoveCvRefType<T>> && (sizeof(RemoveCvRefType<T>) > 16);
 
                 template <typename T>
-                using AbiType
-                    = Prism::ConditionalType<PassByPointer<T>, const RemoveCvRefType<T>*, T>;
+                inline constexpr bool IsStringArg = IsSameV<RemoveCvRefType<T>, String>;
+
+                template <typename T>
+                using AbiType = Prism::ConditionalType<
+                    IsStringArg<T>, AbiString,
+                    Prism::ConditionalType<PassByPointer<T>, const RemoveCvRefType<T>*, T>>;
+
+                /// What the out pointer of a non-void thunk points at.
+                template <typename R>
+                using AbiResult = Prism::ConditionalType<IsStringArg<R>, AbiString, R>;
 
                 template <typename T>
                 decltype(auto) FromAbi(AbiType<T> value)
                 {
-                    if constexpr (PassByPointer<T>) return *value;
+                    if constexpr (IsStringArg<T>)
+                        return String(StringView(value.Data, static_cast<usize>(value.Size)));
+                    else if constexpr (PassByPointer<T>) return *value;
                     else return value;
                 }
+
+                /// Where a String result lives until the caller has copied
+                /// it: one per thread, shared by every thunk, valid until the
+                /// next String-returning call on that thread. Out of line so
+                /// all instantiations share it.
+                VT_REFLECTION_API String& StringReturnSlot();
 
                 template <auto Fn>
                 struct Binder;
@@ -457,7 +502,9 @@ export extern "C++"
                 {
                     using Result = R;
                     static constexpr usize Arity        = sizeof...(A);
-                    static constexpr bool  AnyByPointer = (PassByPointer<A> || ...);
+                    /// Some parameter needs converting on the way in (String,
+                    /// or a struct passed by pointer), so Fn can't be the thunk.
+                    static constexpr bool  NeedsAdapter = (!IsSameV<AbiType<A>, A> || ...);
 
                     template <usize... I>
                     static ScriptValue CallUnpacked(Span<const ScriptValue> args,
@@ -478,28 +525,29 @@ export extern "C++"
                     /// Struct returns aren't portable across `delegate*
                     /// unmanaged`; an out pointer is.
                     static void AbiThunk(AbiType<A>... args) { Fn(FromAbi<A>(args)...); }
-                    static void AbiThunkWithResult(AbiType<A>... args, R* out)
+                    static void AbiThunkWithResult(AbiType<A>... args, AbiResult<R>* out)
                     {
-                        *out = Fn(FromAbi<A>(args)...);
+                        if constexpr (IsStringArg<R>)
+                        {
+                            String& slot = StringReturnSlot();
+                            slot         = Fn(FromAbi<A>(args)...);
+                            *out         = {slot.Raw(), static_cast<u64>(slot.Size())};
+                        }
+                        else *out = Fn(FromAbi<A>(args)...);
                     }
                     static void* Thunk()
                     {
                         if constexpr (!IsVoidV<R>)
                             return reinterpret_cast<void*>(&AbiThunkWithResult);
-                        else if constexpr (AnyByPointer)
+                        else if constexpr (NeedsAdapter)
                             return reinterpret_cast<void*>(&AbiThunk);
                         else return reinterpret_cast<void*>(Fn);
                     }
 
-                    static Vector<ParamInfo> Params(StringView                   function,
-                                                    InitializerList<const char*> names)
+                    /// `names` must hold Arity names (Register checks first).
+                    static Vector<ParamInfo> Params(InitializerList<const char*> names)
                     {
                         Vector<ParamInfo> params;
-                        if (names.size() != Arity)
-                        {
-                            ReportParamCountMismatch(function, Arity, names.size());
-                            return params;
-                        }
                         constexpr ValueKind kinds[]   = {ValueKindOf<A>()..., ValueKind::eNone};
                         constexpr u32       structs[] = {StructIdOf<A>()..., 0u};
                         usize               i         = 0;
@@ -521,18 +569,27 @@ export extern "C++"
             ///   Reflection::Register<&ScriptApi::Transform::SetTranslation>(
             ///       "Transform.SetTranslation", {"actor", "translation"});
             ///
-            /// Functions taking or returning String get no C# thunk binding
-            /// (not blittable): the C# backend skips them.
+            /// String parameters and results cross the C ABI as AbiString
+            /// (see there); every registered function gets a NativeThunk.
             template <auto Fn>
             void Register(StringView name, InitializerList<const char*> paramNames,
                           bool pure = false, StringView tooltip = {})
             {
                 using B = Detail::Binder<Fn>;
+                // A function whose parameters can't be named is left out
+                // rather than registered with none: calls to it would only
+                // fail later, far from the mistake.
+                if (paramNames.size() != B::Arity)
+                {
+                    Detail::ReportParamCountMismatch(name, B::Arity, paramNames.size());
+                    return;
+                }
+
                 FunctionInfo info;
                 info.Name         = String(name);
                 info.Return       = ValueKindOf<typename B::Result>();
                 info.ReturnStruct = StructIdOf<typename B::Result>();
-                info.Params       = B::Params(name, paramNames);
+                info.Params       = B::Params(paramNames);
                 info.Pure         = pure;
                 info.Tooltip      = String(tooltip);
                 info.Invoke       = &B::Invoke;

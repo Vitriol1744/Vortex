@@ -8,6 +8,9 @@ set (MODULE_NAME Vortex-ScriptApi)
 set (MODULE_TYPE STATIC)
 
 set (SOURCES
+    Scene.cpp
+    Components/Components.cpp
+    Components/Tag.cpp
     Components/Transform.cpp
 )
 
@@ -18,5 +21,4 @@ vt_add_module(${MODULE_NAME}
 )
 
 target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
-    Components/Transform.ixx
 )

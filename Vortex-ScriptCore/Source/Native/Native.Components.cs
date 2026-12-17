@@ -11,8 +11,8 @@ namespace Vortex
     internal static unsafe partial class Native
     {
 #pragma warning disable CS0649
-        internal static delegate* unmanaged<ulong, NativeString> TagComponent_GetTag;
-        internal static delegate* unmanaged<ulong, NativeString, void> TagComponent_SetTag;
+        internal static delegate* unmanaged<ulong, NativeStringView*, void> TagComponent_GetTag;
+        internal static delegate* unmanaged<ulong, NativeStringView, void> TagComponent_SetTag;
 
         internal static delegate* unmanaged<ulong, CameraData*, void> CameraComponent_GetData;
         internal static delegate* unmanaged<ulong, CameraData*, void> CameraComponent_SetData;

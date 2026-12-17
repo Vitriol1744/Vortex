@@ -143,7 +143,9 @@ namespace Vortex
 			if (entity is null) 
 				return false;
 			
-			unsafe { return Native.Scene_IsActorValid(entity.ID); }
+            bool valid = false;
+			unsafe { Native.Scene_IsActorValid(entity.ID, &valid); }
+            return valid;
 		}
 
 		public override int GetHashCode() => (int)ID;

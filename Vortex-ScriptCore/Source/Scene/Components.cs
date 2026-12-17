@@ -17,11 +17,27 @@ namespace Vortex
 
     public class TagComponent : Component
     {
-        public string? Tag
+        public string Tag
         {
-            get { unsafe { return Native.TagComponent_GetTag(Actor.ID); } }
-            set { unsafe { Native.TagComponent_SetTag(Actor.ID, value); } }
-        }    
+            get
+            {
+                unsafe
+                {
+                    NativeStringView tag;
+                    Native.TagComponent_GetTag(Actor.ID, &tag);
+                    return tag.ToString();
+                }
+            }
+            set
+            {
+                unsafe
+                {
+                    Span<byte> utf8 = NativeStringView.Encode(value, stackalloc byte[NativeStringView.StackLimit]);
+                    fixed (byte* data = utf8)
+                        Native.TagComponent_SetTag(Actor.ID, new NativeStringView(data, utf8.Length));
+                }
+            }
+        }
     }
 
 	public enum ProjectionType : uint

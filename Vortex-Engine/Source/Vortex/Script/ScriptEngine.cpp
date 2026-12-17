@@ -14,6 +14,7 @@ import Prism.Utility.PathView;
 #include <Vortex/Renderer/Renderer2D.hpp>
 #include <Vortex/Scene/Actor.hpp>
 #include <Vortex/Scene/Components.hpp>
+#include <Vortex/Script/API/Export.hpp>
 #include <Vortex/Script/Glue/ICall.hpp>
 #include <Vortex/Script/Glue/ScriptGlue.hpp>
 #include <Vortex/Script/ScriptEngine.hpp>
@@ -38,10 +39,15 @@ import Vortex.Physics;
 import Vortex.Script.CoralBackend;
 import Vortex.Script.ScriptBackendRegistry;
 import Vortex.Script.ScriptFieldValue;
-import Vortex.Script.API.Components.Transform;
 
 namespace Vortex
 {
+    namespace ScriptAPI 
+    {
+        bool VT_SCRIPT_API_API RegisterComponents();
+        bool VT_SCRIPT_API_API RegisterScene();
+    };
+
     using stdstr_view = ::std::string_view;
     namespace stdfs   = ::std::filesystem;
     namespace ScriptEngine
@@ -343,51 +349,9 @@ namespace Vortex
                 return true;
             }
 
-            Coral::String TagComponent_GetTag(u64 entityID)
-            {
-                VtICallGetComponent(TagComponent, tag, entityID, {});
-                return Coral::String::New(tag.Name.Raw());
-            }
-
-            //TODO(v1tr10l7): use actor ref
-            void TagComponent_SetTag(u64 entityID, Coral::String inTag)
-            {
-                VtICallGetComponent(TagComponent, tag, entityID, );
-                VtICallValidatePointerVoid(inTag.Data());
-                tag.Name = inTag.Data();
-            }
-
             // Scene ---------------------------------------------------------
 
-            /// What FindActorByTag returns for "no such actor" (Vortex.Scene
-            /// checks for it): ID 0 is a valid actor.
-            constexpr u64 kNoActor = ~0ull;
-
-            u64           Scene_FindActorByTag(Coral::String inTag)
-            {
-                VtICallValidatePointer(inTag.Data(), kNoActor);
-                VtICallGetScene(scene, kNoActor);
-                StringView wanted = inTag.Data();
-                for (auto entity : scene->Registry().view<TagComponent>())
-                    if (scene->Registry().get<TagComponent>(entity).Name.View()
-                        == wanted)
-                        return static_cast<u64>(entity);
-                return kNoActor;
-            }
-
-            bool Scene_IsActorValid(u64 entityID)
-            {
-                // Not VtICallGetActor: an invalid ID is an answer here, not
-                // a script bug worth logging.
-                Scene* scene = Scene::Active();
-                if (!scene || entityID > std::numeric_limits<u32>::max())
-                    return false;
-                return scene->Registry().valid(
-                    static_cast<entt::entity>(entityID));
-            }
-
             // CameraComponent -----------------------------------------------
-
             /// Mirrors Vortex.CameraData (Components.cs) field for field.
             struct CameraData
             {
@@ -673,18 +637,15 @@ namespace Vortex
 
             ScriptGlue::RegisterAll(*s_CoreAssembly);
 
-            ScriptAPI::RegisterTransform();
+            Reflection::ResetRegistrationErrors();
+            ScriptAPI::RegisterComponents();
+            ScriptAPI::RegisterScene();
+            if (usize errors = Reflection::RegistrationErrors(); errors > 0)
+                VtCoreError("Script API: {} binding errors, see above", errors);
 
-            auto HasThunk = [](const FunctionInfo& fn) -> bool {
-                if (!fn.NativeThunk || fn.Return == ValueKind::eString) return false;
-                for (const auto& param : fn.Params)
-                    if (param.Kind == ValueKind::eString) return false;
-
-                return true;
-            };
             for (const auto& fn : Reflection::Functions())
             {
-                if (!HasThunk(fn)) continue;
+                if (!fn.NativeThunk) continue;
                 std::string field = fn.Name.Raw();
                 std::ranges::replace(field, '.', '_');
 
@@ -694,10 +655,6 @@ namespace Vortex
             VtICallRegister(*s_CoreAssembly, Actor_CreateComponent);
             VtICallRegister(*s_CoreAssembly, Actor_HasComponent);
             VtICallRegister(*s_CoreAssembly, Actor_RemoveComponent);
-            VtICallRegister(*s_CoreAssembly, TagComponent_GetTag);
-            VtICallRegister(*s_CoreAssembly, TagComponent_SetTag);
-            VtICallRegister(*s_CoreAssembly, Scene_FindActorByTag);
-            VtICallRegister(*s_CoreAssembly, Scene_IsActorValid);
             VtICallRegister(*s_CoreAssembly, CameraComponent_GetData);
             VtICallRegister(*s_CoreAssembly, CameraComponent_SetData);
 
