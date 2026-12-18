@@ -46,7 +46,7 @@ namespace Vortex
 		Perspective = 1,
 	}
 
-	// Must match the C++ CameraData (ScriptEngine.cpp) field for field.
+	// Must match the C++ CameraData (Script/API/Components/Camera.cpp) field for field.
 	[StructLayout(LayoutKind.Sequential)]
 	internal struct CameraData
 	{

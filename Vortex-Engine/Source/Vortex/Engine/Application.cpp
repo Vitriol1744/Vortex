@@ -26,6 +26,7 @@ import Vortex.Scene.SceneSystem;
 import Vortex.Script.CoralBackend;
 import Vortex.Script.ScriptBackendRegistry;
 import Vortex.Script.ScriptSceneSystem;
+import Vortex.Script.API.Host;
 
 namespace Vortex
 {
@@ -172,6 +173,7 @@ namespace Vortex
         specs.VSync               = specification.VSync;
 
         m_MainWindow              = CreateScope<RenderTargetWindow>(specs);
+        ScriptAPI::SetMainWindow(&Window());
         m_ImGuiLayer = CreateRef<ImGuiLayer>("ImGuiLayer", *m_MainWindow,
                                              m_EventBus);
         PushOverlay(m_ImGuiLayer);
@@ -213,6 +215,7 @@ namespace Vortex
     void Application::Shutdown()
     {
         VtProfileFunction();
+        ScriptAPI::SetMainWindow(nullptr);
         m_AssetManager.Reset();
 #if BUILD_SCRIPT_ENGINE
         if (m_Subsystems.Scripting)

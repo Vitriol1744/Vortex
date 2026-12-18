@@ -14,23 +14,11 @@ import Prism.String.String;
 import Prism.String.StringView;
 import Vortex.Reflection.Reflection;
 import Vortex.Reflection.ScriptClass;
+import Vortex.Script.API.Host;
 
 namespace Vortex
 {
     struct ScriptComponent;
-
-    /// The area the game is shown in, as scripts see it (Vortex.Viewport.Main).
-    /// Position is in pixels relative to the main window's client area, the
-    /// space mouse positions are reported in.
-    struct ScriptViewportInfo
-    {
-        f32  X       = 0.0f;
-        f32  Y       = 0.0f;
-        u32  Width   = 0;
-        u32  Height  = 0;
-        bool Hovered = false;
-        bool Focused = false;
-    };
 
     namespace ScriptEngine
     {

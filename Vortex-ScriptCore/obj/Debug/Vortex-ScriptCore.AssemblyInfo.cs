@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Vortex-ScriptCore")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+70aca7095eff061268e2e0751128f81b149f5938")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+844a7dd263794297e3a6945e8f9373ee7544af1a")]
 [assembly: System.Reflection.AssemblyProductAttribute("Vortex-ScriptCore")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Vortex-ScriptCore")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

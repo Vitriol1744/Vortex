@@ -8,11 +8,13 @@
 
 namespace Vortex::ScriptAPI
 {
+    void VT_SCRIPT_API_API RegisterCamera();
     void VT_SCRIPT_API_API RegisterTag();
     void VT_SCRIPT_API_API RegisterTransform();
 
     void VT_SCRIPT_API_API RegisterComponents()
     {
+        RegisterCamera(); 
         RegisterTag(); 
         RegisterTransform();
     }

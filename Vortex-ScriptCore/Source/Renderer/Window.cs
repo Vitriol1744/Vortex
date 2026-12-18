@@ -19,7 +19,8 @@ namespace Vortex
             {
                 if (s_Main == null)
                 {
-                    ulong handle = Native.Window_GetMain();
+                    ulong handle;
+                    Native.Window_GetMain(&handle);
                     if (handle == 0)
                         throw new InvalidOperationException("The engine has no main window yet.");
                     s_Main = new Window(handle);
@@ -28,7 +29,7 @@ namespace Vortex
             }
         }
 
-        public uint Width => Native.Window_GetWidth(m_Handle);
-        public uint Height => Native.Window_GetHeight(m_Handle);
+        public uint Width  { get { uint width;  Native.Window_GetWidth(m_Handle, &width);   return width;  } }
+        public uint Height { get { uint height; Native.Window_GetHeight(m_Handle, &height); return height; } }
     }
 }

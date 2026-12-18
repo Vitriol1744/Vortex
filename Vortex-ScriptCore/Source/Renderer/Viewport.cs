@@ -30,7 +30,8 @@ namespace Vortex
         {
             get
             {
-                ulong handle = Native.Viewport_GetMain();
+                ulong handle;
+                Native.Viewport_GetMain(&handle);
                 if (handle == 0)
                     throw new InvalidOperationException("No main viewport");
 

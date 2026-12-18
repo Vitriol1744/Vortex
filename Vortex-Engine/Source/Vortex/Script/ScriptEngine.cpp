@@ -39,6 +39,7 @@ import Vortex.Physics;
 import Vortex.Script.CoralBackend;
 import Vortex.Script.ScriptBackendRegistry;
 import Vortex.Script.ScriptFieldValue;
+import Vortex.Script.API.Host;
 
 namespace Vortex
 {
@@ -46,6 +47,8 @@ namespace Vortex
     {
         bool VT_SCRIPT_API_API RegisterComponents();
         bool VT_SCRIPT_API_API RegisterScene();
+        bool VT_SCRIPT_API_API RegisterViewport();
+        bool VT_SCRIPT_API_API RegisterWindow();
     };
 
     using stdstr_view = ::std::string_view;
@@ -65,9 +68,6 @@ namespace Vortex
             Coral::ManagedAssembly* s_CoreAssembly    = nullptr;
             Coral::ManagedAssembly* s_AppAssembly     = nullptr;
 
-            /// Set by the host (SetMainViewport); otherwise the main window.
-            ScriptViewportInfo      s_MainViewport{};
-            bool                    s_HasMainViewport = false;
             UnorderedMap<u64, ::Ref<ScriptInstance>> s_EntityInstances;
 
             UnorderedMap<Coral::TypeId, std::function<void(Actor&)>>
@@ -349,124 +349,6 @@ namespace Vortex
                 return true;
             }
 
-            // Scene ---------------------------------------------------------
-
-            // CameraComponent -----------------------------------------------
-            /// Mirrors Vortex.CameraData (Components.cs) field for field.
-            struct CameraData
-            {
-                u32 Projection; // ProjectionType
-                f32 FieldOfView;
-                f32 PerspectiveNear;
-                f32 PerspectiveFar;
-                f32 OrthographicSize;
-                f32 OrthographicNear;
-                f32 OrthographicFar;
-                u32 Primary;          // Coral Bool32
-                u32 FixedAspectRatio; // Coral Bool32
-                f32 AspectRatio;
-            };
-            static_assert(sizeof(CameraData) == 40,
-                          "must match the layout of Vortex.CameraData");
-
-            void CameraComponent_GetData(u64 entityID, CameraData* outData)
-            {
-                VtICallValidatePointerVoid(outData);
-                VtICallGetComponent(CameraComponent, camera, entityID, );
-                outData->Projection       = static_cast<u32>(camera.Projection);
-                outData->FieldOfView      = camera.FieldOfView;
-                outData->PerspectiveNear  = camera.PerspectiveNear;
-                outData->PerspectiveFar   = camera.PerspectiveFar;
-                outData->OrthographicSize = camera.OrthographicSize;
-                outData->OrthographicNear = camera.OrthographicNear;
-                outData->OrthographicFar  = camera.OrthographicFar;
-                outData->Primary          = camera.Primary ? 1u : 0u;
-                outData->FixedAspectRatio = camera.FixedAspectRatio ? 1u : 0u;
-                outData->AspectRatio      = camera.AspectRatio;
-            }
-
-            void CameraComponent_SetData(u64 entityID, const CameraData* inData)
-            {
-                VtICallValidatePointerVoid(inData);
-                VtICallValidateEnum(inData->Projection, 2, );
-                VtICallValidateVoid(inData->FieldOfView > 0.0f
-                                        && inData->FieldOfView < 180.0f,
-                                    "field of view {} is outside (0, 180)",
-                                    inData->FieldOfView);
-                VtICallValidateVoid(inData->OrthographicSize > 0.0f,
-                                    "orthographic size {} isn't positive",
-                                    inData->OrthographicSize);
-                VtICallValidateVoid(inData->AspectRatio > 0.0f,
-                                    "aspect ratio {} isn't positive",
-                                    inData->AspectRatio);
-                VtICallGetComponent(CameraComponent, camera, entityID, );
-                camera.Projection
-                    = static_cast<ProjectionType>(inData->Projection);
-                camera.FieldOfView      = inData->FieldOfView;
-                camera.PerspectiveNear  = inData->PerspectiveNear;
-                camera.PerspectiveFar   = inData->PerspectiveFar;
-                camera.OrthographicSize = inData->OrthographicSize;
-                camera.OrthographicNear = inData->OrthographicNear;
-                camera.OrthographicFar  = inData->OrthographicFar;
-                camera.Primary          = inData->Primary != 0;
-                camera.FixedAspectRatio = inData->FixedAspectRatio != 0;
-                camera.AspectRatio      = inData->AspectRatio;
-            }
-
-            u64 Window_GetMain()
-            {
-                Application* app = Application::Get();
-                VtICallValidatePointer(app, 0);
-                return reinterpret_cast<u64>(&app->Window());
-            }
-            u64 Window_GetWidth(u64 handle)
-            {
-                auto* window = reinterpret_cast<RenderTargetWindow*>(handle);
-                VtICallValidatePointer(window, 0);
-                return window->Width();
-            }
-            u64 Window_GetHeight(u64 handle)
-            {
-                auto* window = reinterpret_cast<RenderTargetWindow*>(handle);
-                VtICallValidatePointer(window, 0);
-                return window->Height();
-            }
-
-            /// Mirrors Vortex.ViewportData (Vortex-ScriptCore/Source/Renderer/
-            /// Viewport.cs) field for field.
-            struct ViewportData
-            {
-                f32 X;
-                f32 Y;
-                u32 Width;
-                u32 Height;
-                u32 IsHovered; // Coral Bool32
-                u32 IsFocused; // Coral Bool32
-            };
-            static_assert(sizeof(ViewportData) == 24,
-                          "must match the layout of Vortex.ViewportData");
-
-            /// There's only one viewport so far: its handle is the address of
-            /// the engine-owned record, stable for the engine's lifetime.
-            u64 MainViewportHandle()
-            { return reinterpret_cast<u64>(&s_MainViewport); }
-
-            u64  Viewport_GetMain() { return MainViewportHandle(); }
-            void Viewport_GetData(u64 handle, ViewportData* outData)
-            {
-                VtICallValidatePointerVoid(outData);
-                VtICallValidateVoid(handle == MainViewportHandle(),
-                                    "unknown viewport handle {}", handle);
-
-                ScriptViewportInfo viewport = MainViewport();
-                outData->X                  = viewport.X;
-                outData->Y                  = viewport.Y;
-                outData->Width              = viewport.Width;
-                outData->Height             = viewport.Height;
-                outData->IsHovered          = viewport.Hovered ? 1u : 0u;
-                outData->IsFocused          = viewport.Focused ? 1u : 0u;
-            }
-
             void Renderer2D_DrawQuads(const glm::mat4* transforms,
                                       const glm::vec4* colors, i32 count)
             {
@@ -640,6 +522,8 @@ namespace Vortex
             Reflection::ResetRegistrationErrors();
             ScriptAPI::RegisterComponents();
             ScriptAPI::RegisterScene();
+            ScriptAPI::RegisterViewport();
+            ScriptAPI::RegisterWindow();
             if (usize errors = Reflection::RegistrationErrors(); errors > 0)
                 VtCoreError("Script API: {} binding errors, see above", errors);
 
@@ -655,14 +539,6 @@ namespace Vortex
             VtICallRegister(*s_CoreAssembly, Actor_CreateComponent);
             VtICallRegister(*s_CoreAssembly, Actor_HasComponent);
             VtICallRegister(*s_CoreAssembly, Actor_RemoveComponent);
-            VtICallRegister(*s_CoreAssembly, CameraComponent_GetData);
-            VtICallRegister(*s_CoreAssembly, CameraComponent_SetData);
-
-            VtICallRegister(*s_CoreAssembly, Window_GetMain);
-            VtICallRegister(*s_CoreAssembly, Window_GetWidth);
-            VtICallRegister(*s_CoreAssembly, Window_GetHeight);
-            VtICallRegister(*s_CoreAssembly, Viewport_GetMain);
-            VtICallRegister(*s_CoreAssembly, Viewport_GetData);
 
             VtICallRegister(*s_CoreAssembly, Renderer2D_DrawQuads);
             VtICallRegister(*s_CoreAssembly,
@@ -818,28 +694,13 @@ namespace Vortex
 
         void VT_SCRIPT_API SetMainViewport(const ScriptViewportInfo& viewport)
         {
-            s_MainViewport    = viewport;
-            s_HasMainViewport = true;
+            ScriptAPI::SetMainViewport(viewport);
         }
-        void VT_SCRIPT_API ResetMainViewport() { s_HasMainViewport = false; }
+        void VT_SCRIPT_API ResetMainViewport() { ScriptAPI::ResetMainViewport(); }
 
         ScriptViewportInfo VT_SCRIPT_API MainViewport()
         {
-            if (s_HasMainViewport) return s_MainViewport;
-
-            // No host override (a standalone game): the whole main window.
-            ScriptViewportInfo viewport{};
-            if (Application* app = Application::Get())
-            {
-                auto& window     = app->Window();
-                i32   width      = window.Width();
-                i32   height     = window.Height();
-                viewport.Width   = static_cast<u32>(width > 0 ? width : 0);
-                viewport.Height  = static_cast<u32>(height > 0 ? height : 0);
-                viewport.Focused = window.IsFocused();
-                viewport.Hovered = viewport.Focused;
-            }
-            return viewport;
+            return ScriptAPI::MainViewport();
         }
 
         bool VT_SCRIPT_API IsLoaded()
