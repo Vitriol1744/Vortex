@@ -5,17 +5,26 @@
  * SPDX-License-Identifier: MIT
  */
 using System.Runtime.InteropServices;
+using Coral.Managed.Interop;
 
 namespace Vortex
 {
-	/// <summary>Mirrors ManagedRaycastHit in ScriptEngine.cpp.</summary>
-	[StructLayout(LayoutKind.Sequential, Pack = 4)]
+	/// <summary>Mirrors ScriptRaycastHit in Script/API/Physics.cpp (40 bytes).</summary>
+	[StructLayout(LayoutKind.Sequential)]
 	public struct RaycastHit
 	{
 		public ulong ActorID;
 		public Vector3 Position;
 		public Vector3 Normal;
 		public float Distance;
+	}
+
+	/// Mirrors ScriptRaycastResult in Script/API/Physics.cpp (48 bytes).
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct RaycastResult
+	{
+		public RaycastHit Hit;
+		public Bool32 Found;
 	}
 
 	public static class Physics
@@ -27,12 +36,11 @@ namespace Vortex
 		public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance,
 		                           out RaycastHit hit, Actor? ignore = null)
 		{
-			RaycastHit result = default;
-			bool found = false;
-			ulong ignored = ignore is null ? 0xFFFFFFFFUL : ignore.ID;
-			unsafe { Native.Physics_Raycast(&origin, &direction, maxDistance, ignored, &result, &found); }
-			hit = result;
-			return found;
+			RaycastResult result = default;
+			ulong ignored = ignore is null ? ulong.MaxValue : ignore.ID;
+			unsafe { Native.Physics_Raycast(origin, direction, maxDistance, ignored, &result); }
+			hit = result.Hit;
+			return result.Found;
 		}
 
 		public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, Actor? ignore = null)

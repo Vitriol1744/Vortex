@@ -9,7 +9,10 @@ set (MODULE_TYPE STATIC)
 
 set (SOURCES
     Host.cpp
+    Input.cpp
     Log.cpp
+    Physics.cpp
+    Renderer2D.cpp
     Scene.cpp
     Viewport.cpp
     Window.cpp
@@ -24,7 +27,7 @@ set (SOURCES
 vt_add_module(${MODULE_NAME}
     SOURCES ${SOURCES}
     TYPE ${MODULE_TYPE}
-    PUBLIC_LIBS Vortex-Modules Vortex-Core Vortex-Reflection Vortex-Scene
+    PUBLIC_LIBS Vortex-Modules Vortex-Core Vortex-Reflection Vortex-Scene Vortex-Physics Vortex-Window
 )
 
 target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES

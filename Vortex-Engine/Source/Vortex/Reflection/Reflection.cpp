@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <Vortex/Core/Core.hpp>
+#include <Vortex/Core/Math/Matrix.hpp>
 #include <Vortex/Core/Math/Vector.hpp>
 #include <Vortex/Core/Math/Quaternion.hpp>
 #include <Vortex/Reflection/Export.hpp>
@@ -44,7 +45,7 @@ namespace Vortex
         constexpr const char* kKindNames[] = {
             "None",    "bool",    "int",        "uint", "ulong",   "long",  "float", "double",
             "Vector2", "Vector3", "Vector4",    "Quaternion", "string", "Actor", "Asset",
-            "struct", "enum",
+            "struct", "enum", "Matrix4",
         };
         static_assert(Prism::Size(kKindNames) == static_cast<usize>(ValueKind::eCount));
 
@@ -63,6 +64,29 @@ namespace Vortex
                 f32 c = 0.0f;
                 reader.Read(kAxes[i], c);
                 v[i] = c;
+            }
+        }
+
+        constexpr const char* kColumns[] = {"c0", "c1", "c2", "c3"};
+
+        /// {"c0": {"x","y","z","w"}, ...}: one object per column.
+        void WriteMatrix(ArchiveWriter& writer, const Mat4& m)
+        {
+            for (usize c = 0; c < 4; ++c)
+            {
+                writer.BeginObject(kColumns[c]);
+                WriteComponents(writer, m[c], 4);
+                writer.EndObject();
+            }
+        }
+        /// A missing column keeps the identity's.
+        void ReadMatrix(ArchiveReader& reader, Mat4& m)
+        {
+            for (usize c = 0; c < 4; ++c)
+            {
+                if (!reader.BeginObject(kColumns[c])) continue;
+                ReadComponents(reader, m[c], 4);
+                reader.EndObject();
             }
         }
 
@@ -224,6 +248,7 @@ namespace Vortex
             case ValueKind::eVec3: return Math::Vec3{0.0f};
             case ValueKind::eVec4: return Math::Vec4{0.0f};
             case ValueKind::eQuat: return Quat{1.0f, 0.0f, 0.0f, 0.0f};
+            case ValueKind::eMat4: return Mat4{1.0f};
             case ValueKind::eString: return String{};
             case ValueKind::eActor: return ActorRef{};
             case ValueKind::eAsset: return AssetRef{};
@@ -280,6 +305,7 @@ namespace Vortex
                 else if constexpr (IsSameV<T, Math::Vec4>) WriteComponents(writer, v, 4);
                 // glm::quat indexes as x, y, z, w.
                 else if constexpr (IsSameV<T, Quat>) WriteComponents(writer, v, 4);
+                else if constexpr (IsSameV<T, Mat4>) WriteMatrix(writer, v);
                 else if constexpr (IsSameV<T, StructValue>) WriteStruct(writer, v);
                 else if constexpr (IsSameV<T, EnumValue>) WriteEnum(writer, v);
                 else writer.Write("value", v);
@@ -308,6 +334,7 @@ namespace Vortex
                 else if constexpr (IsSameV<T, Math::Vec3>) ReadComponents(reader, v, 3);
                 else if constexpr (IsSameV<T, Math::Vec4>) ReadComponents(reader, v, 4);
                 else if constexpr (IsSameV<T, Quat>) ReadComponents(reader, v, 4);
+                else if constexpr (IsSameV<T, Mat4>) ReadMatrix(reader, v);
                 else if constexpr (IsSameV<T, StructValue>) return;
                 else if constexpr (IsSameV<T, EnumValue>) return;
                 else reader.Read("value", v);
@@ -325,7 +352,9 @@ namespace Vortex
                 if (existing.Name != info.Name) continue;
                 // Same Invoke means the same C++ function (Binder<Fn> is one
                 // instantiation per Fn): re-registered on reload, fine.
-                if (existing.Invoke != info.Invoke)
+                // NativeOnly functions have no Invoke: compare thunks too.
+                if (existing.Invoke != info.Invoke
+                    || existing.NativeThunk != info.NativeThunk)
                 {
                     VtCoreErrorTag("Reflection",
                                    "Register '{}': name is already taken by another function",
@@ -464,6 +493,12 @@ namespace Vortex
 
         ScriptValue Call(const FunctionInfo& fn, Span<const ScriptValue> args)
         {
+            if (!fn.Invoke)
+            {
+                VtCoreErrorTag("Reflection", "{}: takes arrays, only scripts can call it",
+                               fn.Name);
+                return {};
+            }
             if (args.Size() != fn.Params.Size())
             {
                 VtCoreErrorTag("Reflection", "{}: expected {} arguments, got {}", fn.Name,

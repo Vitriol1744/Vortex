@@ -15,6 +15,7 @@ export module Vortex.Script.ScriptSceneSystem;
 import Vortex.Reflection.Reflection;
 import Vortex.Reflection.ScriptClass;
 import Vortex.Scene.SceneSystem;
+import Vortex.Script.API.Host;
 import Vortex.Script.ScriptBackend;
 import Vortex.Script.ScriptBackendRegistry;
 import Vortex.Script.ScriptFieldValue;
@@ -28,6 +29,7 @@ export namespace Vortex
 
         void OnRuntimeStart(Scene& scene) override
         {
+            ScriptAPI::ResetInputState();
             for (auto entity : scene.Registry().view<ScriptComponent>())
             {
                 auto& sc = scene.Registry().get<ScriptComponent>(entity);
@@ -60,7 +62,10 @@ export namespace Vortex
             Dispatch(ScriptEvent::eStart, {});
         }
         void OnRuntimeUpdate(Scene&, Timestep ts) override
-        { Dispatch(ScriptEvent::eUpdate, {.DeltaTime = (f32)ts.Seconds()}); }
+        {
+            ScriptAPI::UpdateInputState();
+            Dispatch(ScriptEvent::eUpdate, {.DeltaTime = (f32)ts.Seconds()});
+        }
 
         void OnRuntimeStop(Scene&) override
         {

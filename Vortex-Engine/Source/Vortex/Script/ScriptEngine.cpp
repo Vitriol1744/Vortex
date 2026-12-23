@@ -11,15 +11,11 @@ import Prism.Utility.PathView;
 
 #include <Vortex/Core/Core.hpp>
 #include <Vortex/Renderer/RenderTargetWindow.hpp>
-#include <Vortex/Renderer/Renderer2D.hpp>
 #include <Vortex/Scene/Actor.hpp>
 #include <Vortex/Scene/Components.hpp>
 #include <Vortex/Script/API/Export.hpp>
-#include <Vortex/Script/Glue/ICall.hpp>
-#include <Vortex/Script/Glue/ScriptGlue.hpp>
 #include <Vortex/Script/ScriptEngine.hpp>
 #include <Vortex/Script/ScriptInstance.hpp>
-#include <Vortex/Window/Input/Keyboard.hpp>
 
 #include <algorithm>
 #include <ranges>
@@ -35,7 +31,6 @@ import Prism.Utility.PathView;
 #include <Coral/String.hpp>
 #include <Coral/TypeCache.hpp>
 
-import Vortex.Physics;
 import Vortex.Script.CoralBackend;
 import Vortex.Script.ScriptBackendRegistry;
 import Vortex.Script.ScriptFieldValue;
@@ -46,7 +41,10 @@ namespace Vortex
     namespace ScriptAPI 
     {
         void VT_SCRIPT_API_API RegisterComponents();
+        void VT_SCRIPT_API_API RegisterInput();
         void VT_SCRIPT_API_API RegisterLog();
+        void VT_SCRIPT_API_API RegisterPhysics();
+        void VT_SCRIPT_API_API RegisterRenderer2D();
         void VT_SCRIPT_API_API RegisterScene();
         void VT_SCRIPT_API_API RegisterViewport();
         void VT_SCRIPT_API_API RegisterWindow();
@@ -61,8 +59,6 @@ namespace Vortex
             bool                      s_Loaded      = false;
             bool                      s_Initialized = false;
 
-            inline constexpr PathView s_CoreAssemblyPath
-                = "DotNet/Vortex-ScriptCore.dll";
             /// The game's scripts; a project sets its own (SetAppAssemblyPath).
             String                  s_AppAssemblyPath = "DotNet/Sandbox.dll";
 
@@ -360,64 +356,6 @@ namespace Vortex
                     { return a.FullName.Compare(b.FullName) < 0; });
             }
 
-            void Renderer2D_DrawQuads(const glm::mat4* transforms,
-                                      const glm::vec4* colors, i32 count)
-            {
-                VtICallValidateVoid(count >= 0, "negative count {}", count);
-                if (count == 0) return;
-                VtICallValidatePointerVoid(transforms);
-                VtICallValidatePointerVoid(colors);
-                // Kept on the scene until it's rendered (a batch made here
-                // would be dropped): every view draws them with the sprites.
-                VtICallGetScene(scene, );
-                for (i32 i = 0; i < count; i++)
-                    scene->SubmitQuad(transforms[i], colors[i]);
-            }
-
-            // Physics -------------------------------------------------------
-
-            /// Mirrors Vortex.RaycastHit (Pack = 4).
-#pragma pack(push, 4)
-            struct ManagedRaycastHit
-            {
-                u64       ActorID;
-                glm::vec3 Position;
-                glm::vec3 Normal;
-                f32       Distance;
-            };
-#pragma pack(pop)
-            static_assert(sizeof(ManagedRaycastHit) == 36);
-
-            void Physics_Raycast(glm::vec3* inOrigin, glm::vec3* inDirection,
-                                 f32 maxDistance, u64 ignoredActor,
-                                 ManagedRaycastHit* outHit, bool* outResult)
-            {
-                VtICallValidatePointerVoid(outResult);
-                *outResult = false;
-                VtICallValidatePointerVoid(inOrigin);
-                VtICallValidatePointerVoid(inDirection);
-                VtICallGetScene(scene, );
-                // A scene without physics (no physics engine) hits nothing.
-                if (!scene->Physics()) return;
-
-                RaycastHit hit{};
-                f32        origin[3] = {inOrigin->x, inOrigin->y, inOrigin->z};
-                f32        direction[3]
-                    = {inDirection->x, inDirection->y, inDirection->z};
-                if (!scene->Physics()->Raycast(origin, direction, maxDistance,
-                                               hit,
-                                               static_cast<u32>(ignoredActor)))
-                    return;
-
-                *outResult = true;
-                // outHit is optional: null when the script only wants a bool.
-                if (!outHit) return;
-                outHit->ActorID = hit.Entity;
-                outHit->Position
-                    = {hit.Position[0], hit.Position[1], hit.Position[2]};
-                outHit->Normal = {hit.Normal[0], hit.Normal[1], hit.Normal[2]};
-                outHit->Distance = hit.Distance;
-            }
         } // namespace
 
         bool VT_SCRIPT_API Load();
@@ -454,11 +392,12 @@ namespace Vortex
             s_CoreAssembly = coralBackend->m_CoreAssembly;
             s_AppAssembly = coralBackend->m_AppAssembly;
 
-            ScriptGlue::RegisterAll(*s_CoreAssembly);
-
             Reflection::ResetRegistrationErrors();
             ScriptAPI::RegisterComponents();
+            ScriptAPI::RegisterInput();
             ScriptAPI::RegisterLog();
+            ScriptAPI::RegisterPhysics();
+            ScriptAPI::RegisterRenderer2D();
             ScriptAPI::RegisterScene();
             ScriptAPI::RegisterViewport();
             ScriptAPI::RegisterWindow();
@@ -474,8 +413,6 @@ namespace Vortex
                 s_CoreAssembly->AddInternalCall("Vortex.Native", field, fn.NativeThunk);
             }
 
-            VtICallRegister(*s_CoreAssembly, Renderer2D_DrawQuads);
-            VtICallRegister(*s_CoreAssembly, Physics_Raycast);
             s_CoreAssembly->UploadInternalCalls();
             s_Loaded       = true;
             s_ClassesBuilt = false;
@@ -504,8 +441,6 @@ namespace Vortex
             VtCoreInfo("Reloading script assembly: {}", s_AppAssemblyPath);
 
             ClearScriptInstances();
-            // FIXME(v1tr10l7): i think it shouldn't do a full Shutdown() +
-            // Initialize()
             Unload();
             Load();
 

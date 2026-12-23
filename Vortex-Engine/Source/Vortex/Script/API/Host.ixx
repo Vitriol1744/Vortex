@@ -49,6 +49,13 @@ export extern "C++"
             VT_SCRIPT_API_API void               ResetMainViewport();
             /// The viewport scripts currently see.
             VT_SCRIPT_API_API ScriptViewportInfo MainViewport();
+
+            /// Samples keys and buttons for Input.IsKeyDown/Released and
+            /// friends: call once per frame, before scripts update.
+            VT_SCRIPT_API_API void UpdateInputState();
+            /// Takes the current state as both this frame and the last, so
+            /// keys held when play starts don't read as just pressed.
+            VT_SCRIPT_API_API void ResetInputState();
         };
     };
 };

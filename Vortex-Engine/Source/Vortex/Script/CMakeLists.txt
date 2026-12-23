@@ -14,7 +14,6 @@ set (SOURCES
   ScriptBackend.cpp
   ScriptBackendRegistry.cpp
   ScriptEngine.cpp
-  Glue/ScriptGlue.cpp
 )
 
 vt_add_module(${MODULE_NAME}

@@ -16,8 +16,8 @@ namespace Vortex
         internal static delegate* unmanaged<ulong*, void> Viewport_GetMain;
         internal static delegate* unmanaged<ulong, ViewportData*, void> Viewport_GetData;
 
-        internal static delegate* unmanaged<Matrix4*, Vector4*, int, void> Renderer2D_DrawQuads;
-        internal static delegate* unmanaged<Matrix4*, Vector4*, void> Renderer2D_DrawQuad;
+        internal static delegate* unmanaged<NativeSpan, NativeSpan, void> Renderer2D_DrawQuads;
+        internal static delegate* unmanaged<Matrix4*, Vector4, void> Renderer2D_DrawQuad;
 #pragma warning restore CS0649
     }
 }

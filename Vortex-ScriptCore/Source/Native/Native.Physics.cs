@@ -13,7 +13,7 @@ namespace Vortex
         internal static delegate* unmanaged<ulong, Vector3, void> RigidBodyComponent_SetLinearVelocity;
         internal static delegate* unmanaged<ulong, Vector3, ForceMode, void> RigidBodyComponent_AddForce;
 
-        internal static delegate* unmanaged<Vector3*, Vector3*, float, ulong, RaycastHit*, bool*, void> Physics_Raycast;
+        internal static delegate* unmanaged<Vector3, Vector3, float, ulong, RaycastResult*, void> Physics_Raycast;
 #pragma warning restore CS0649
     }
 }

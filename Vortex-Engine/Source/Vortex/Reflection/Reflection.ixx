@@ -6,6 +6,7 @@
  */
 module;
 
+#include <Vortex/Core/Math/Matrix.hpp>
 #include <Vortex/Core/Math/Quaternion.hpp>
 #include <Vortex/Core/Math/Vector.hpp>
 #include <Vortex/Core/Types.hpp>
@@ -163,13 +164,16 @@ export extern "C++"
             /// (StructValue::Type, ParamInfo::Struct, FieldInfo::Struct...).
             eStruct,
             eEnum,
+            /// Column-major, like glm and Vortex.Matrix4. After eEnum, not
+            /// with the vectors: kinds are saved by number.
+            eMat4,
             eCount,
         };
 
         using ScriptValue
             = std::variant<std::monostate, bool, i32, u32, u64, i64, f32, f64, Math::Vec2,
                            Math::Vec3, Math::Vec4, Quat, String, ActorRef, AssetRef,
-                           StructValue, EnumValue>;
+                           StructValue, EnumValue, Mat4>;
 
         static_assert(std::variant_size_v<ScriptValue>
                       == static_cast<usize>(ValueKind::eCount));
@@ -196,6 +200,7 @@ export extern "C++"
             else if constexpr (IsSameV<U, Math::Vec3>) return ValueKind::eVec3;
             else if constexpr (IsSameV<U, Math::Vec4>) return ValueKind::eVec4;
             else if constexpr (IsSameV<U, Quat>) return ValueKind::eQuat;
+            else if constexpr (IsSameV<U, Mat4>) return ValueKind::eMat4;
             else if constexpr (IsSameV<U, String>) return ValueKind::eString;
             else if constexpr (IsSameV<U, ActorRef>) return ValueKind::eActor;
             else if constexpr (IsSameV<U, AssetRef>) return ValueKind::eAsset;
@@ -328,6 +333,8 @@ export extern "C++"
             ScriptValue Default{};
             /// StructInfo::Id when Kind is eStruct.
             u32         Struct = 0;
+            /// A borrowed array of Kind (Span<const T>): native callers only.
+            bool        IsSpan = false;
         };
 
         /// A function scripts can call: today an engine function (ScriptApi);
@@ -344,6 +351,10 @@ export extern "C++"
             Vector<ParamInfo> Params;
             /// No side effects: a blueprint node without exec pins.
             bool              Pure = false;
+            /// Takes spans, which a ScriptValue can't hold: no Invoke, so
+            /// blueprints and Call() can't use it; scripts reach it through
+            /// NativeThunk only.
+            bool              NativeOnly = false;
             String            Tooltip{};
 
             /// Generic call (blueprint VM, cross-language Invoke). Call it
@@ -539,6 +550,16 @@ export extern "C++"
                 u64         Size = 0;
             };
 
+            /// How a Span<const T> parameter crosses the C ABI: a pointer
+            /// to Count elements laid out as T, borrowed for the call only
+            /// (copy what you keep). Mirrors `Vortex.NativeSpan`. The element
+            /// type isn't checked: the C# side must pass the matching struct.
+            struct AbiSpan
+            {
+                const void* Data  = nullptr;
+                u64         Count = 0;
+            };
+
             namespace Detail
             {
                 VT_REFLECTION_API bool CheckEnumArg(StringView function, StringView param, u32 enumID, i64 value);
@@ -555,7 +576,46 @@ export extern "C++"
                 /// `&value`. Smaller ones travel in registers, by value.
                 template <typename T>
                 inline constexpr bool PassByPointer
-                    = ReflectedStruct<RemoveCvRefType<T>> && (sizeof(RemoveCvRefType<T>) > 16);
+                    = (ReflectedStruct<RemoveCvRefType<T>> || IsSameV<RemoveCvRefType<T>, Mat4>)
+                   && (sizeof(RemoveCvRefType<T>) > 16);
+
+                template <typename T>
+                struct SpanTraits
+                {
+                    static constexpr bool IsSpan = false;
+                    using Element                = void;
+                };
+                template <typename E>
+                struct SpanTraits<Span<const E>>
+                {
+                    static constexpr bool IsSpan = true;
+                    using Element                = E;
+                };
+                template <typename T>
+                inline constexpr bool IsSpanArg = SpanTraits<RemoveCvRefType<T>>::IsSpan;
+                template <typename T>
+                using SpanElement = typename SpanTraits<RemoveCvRefType<T>>::Element;
+
+                /// The kind and struct id a parameter is described with: a
+                /// span's are its element's.
+                template <typename T>
+                constexpr ValueKind ParamKindOf()
+                {
+                    if constexpr (IsSpanArg<T>)
+                    {
+                        using E = SpanElement<T>;
+                        static_assert(IsTriviallyCopyableV<E> && !IsSameV<E, String>,
+                                      "span elements are read in place: plain data only");
+                        return ValueKindOf<E>();
+                    }
+                    else return ValueKindOf<T>();
+                }
+                template <typename T>
+                constexpr u32 ParamTypeIdOf()
+                {
+                    if constexpr (IsSpanArg<T>) return TypeIdOf<SpanElement<T>>();
+                    else return TypeIdOf<T>();
+                }
 
                 template <typename T>
                 inline constexpr bool IsStringArg = IsSameV<RemoveCvRefType<T>, String>;
@@ -563,7 +623,9 @@ export extern "C++"
                 template <typename T>
                 using AbiType = Prism::ConditionalType<
                     IsStringArg<T>, AbiString,
-                    Prism::ConditionalType<PassByPointer<T>, const RemoveCvRefType<T>*, T>>;
+                    Prism::ConditionalType<
+                        IsSpanArg<T>, AbiSpan,
+                        Prism::ConditionalType<PassByPointer<T>, const RemoveCvRefType<T>*, T>>>;
 
                 /// What the out pointer of a non-void thunk points at.
                 template <typename R>
@@ -574,6 +636,14 @@ export extern "C++"
                 {
                     if constexpr (IsStringArg<T>)
                         return String(StringView(value.Data, static_cast<usize>(value.Size)));
+                    else if constexpr (IsSpanArg<T>)
+                    {
+                        using E = SpanElement<T>;
+                        // Null with a count would be read: treat it as empty.
+                        if (!value.Data) return Span<const E>();
+                        return Span<const E>(static_cast<const E*>(value.Data),
+                                             static_cast<usize>(value.Count));
+                    }
                     else if constexpr (PassByPointer<T>) return *value;
                     else return value;
                 }
@@ -595,6 +665,7 @@ export extern "C++"
                     /// Some parameter needs converting on the way in (String,
                     /// or a struct passed by pointer), so Fn can't be the thunk.
                     static constexpr bool  NeedsAdapter = ((!IsSameV<AbiType<A>, A> || IsEnumArg<A>) || ...);
+                    static constexpr bool  NativeOnly   = (IsSpanArg<A> || ...);
 
                     inline static String s_Name;
                     inline static Vector<String> s_ParamNames;
@@ -611,6 +682,7 @@ export extern "C++"
                         else return ToValue(Fn(FromValue<A>(args[I])...));
                     }
                     static ScriptValue Invoke(Span<const ScriptValue> args)
+                        requires(!NativeOnly)
                     {
                         return CallUnpacked(args, IndexSequenceFor<A...>{});
                     }
@@ -665,13 +737,15 @@ export extern "C++"
                     static Vector<ParamInfo> Params(InitializerList<const char*> names)
                     {
                         Vector<ParamInfo> params;
-                        constexpr ValueKind kinds[]   = {ValueKindOf<A>()..., ValueKind::eNone};
-                        constexpr u32       structs[] = {TypeIdOf<A>()..., 0u};
+                        constexpr ValueKind kinds[]   = {ParamKindOf<A>()..., ValueKind::eNone};
+                        constexpr u32       structs[] = {ParamTypeIdOf<A>()..., 0u};
+                        constexpr bool      spans[]   = {IsSpanArg<A>..., false};
                         usize               i         = 0;
                         for (const char* name : names)
                         {
                             params.PushBack({String(name), kinds[i],
-                                             DefaultValue(kinds[i], structs[i]), structs[i]});
+                                             DefaultValue(kinds[i], structs[i]), structs[i],
+                                             spans[i]});
                             ++i;
                         }
                         return params;
@@ -686,8 +760,10 @@ export extern "C++"
             ///   Reflection::Register<&ScriptApi::Transform::SetTranslation>(
             ///       "Transform.SetTranslation", {"actor", "translation"});
             ///
-            /// String parameters and results cross the C ABI as AbiString
-            /// (see there); every registered function gets a NativeThunk.
+            /// String parameters and results cross the C ABI as AbiString,
+            /// Span<const T> parameters as AbiSpan (see there); every
+            /// registered function gets a NativeThunk. A function taking a
+            /// span is NativeOnly: there is no ScriptValue for arrays yet.
             template <auto Fn>
             void Register(StringView name, InitializerList<const char*> paramNames,
                           bool pure = false, StringView tooltip = {})
@@ -709,7 +785,8 @@ export extern "C++"
                 info.Params       = B::Params(paramNames);
                 info.Pure         = pure;
                 info.Tooltip      = String(tooltip);
-                info.Invoke       = &B::Invoke;
+                if constexpr (B::NativeOnly) info.NativeOnly = true;
+                else info.Invoke = &B::Invoke;
                 info.NativeThunk  = B::Thunk();
 
                 B::s_Name = String(name);
