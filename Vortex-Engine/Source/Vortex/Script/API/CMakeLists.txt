@@ -9,11 +9,14 @@ set (MODULE_TYPE STATIC)
 
 set (SOURCES
     Host.cpp
+    Log.cpp
     Scene.cpp
     Viewport.cpp
     Window.cpp
     Components/Camera.cpp
+    Components/ComponentRegistry.cpp
     Components/Components.cpp
+    Components/RigidBody.cpp
     Components/Tag.cpp
     Components/Transform.cpp
 )
@@ -26,4 +29,5 @@ vt_add_module(${MODULE_NAME}
 
 target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
     Host.ixx
+    Components/ComponentRegistry.ixx
 )

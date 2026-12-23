@@ -14,6 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+      <Compile Include="Source/Core/EnumReflection.cs" />
       <Compile Include="Source/Core/FormatUtils.cs" />
       <Compile Include="Source/Core/Input.cs" />
       <Compile Include="Source/Core/KeyCode.cs" />

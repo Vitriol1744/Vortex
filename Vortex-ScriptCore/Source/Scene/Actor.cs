@@ -14,6 +14,22 @@ namespace Vortex
 	public class Actor : IEquatable<Actor>
 	{
 		public event Action<Actor>? DestroyedEvent;
+        private static readonly Dictionary<Type, uint> s_ComponentIds = new();
+        private static class ComponentId<T> where T : Component 
+        {
+            public static readonly uint Value = LookupComponentId(typeof(T));
+        }
+        private static unsafe uint LookupComponentId(Type type)
+        {
+            if (s_ComponentIds.TryGetValue(type, out uint id))
+                return id;
+            Span<byte> utf8 = NativeStringView.Encode(type.Name, stackalloc byte[NativeStringView.StackLimit]);
+            fixed (byte* data = utf8)
+                Native.Actor_GetComponentTypeID(new NativeStringView(data, utf8.Length), &id);
+            s_ComponentIds[type] = id;
+            return id;
+        }
+
 		private Dictionary<Type, Component> m_ComponentCache = new Dictionary<Type, Component>();
 
 		protected Actor() { ID = 0; }
@@ -75,7 +91,7 @@ namespace Vortex
 			if (HasComponent<T>())
 				return GetComponent<T>();
 
-			unsafe { Native.Actor_CreateComponent(ID, typeof(T)); }
+			unsafe { Native.Actor_CreateComponent(ID, ComponentId<T>.Value); }
 			var component = new T { Actor = this };
 			m_ComponentCache.Add(typeof(T), component);
 			return component;
@@ -83,12 +99,16 @@ namespace Vortex
 
 		public bool HasComponent<T>() where T : Component
 		{
-			unsafe { return Native.Actor_HasComponent(ID, typeof(T)); }
+            bool has = false;
+			unsafe { Native.Actor_HasComponent(ID, ComponentId<T>.Value, &has); }
+            return has;
 		}
 
 		public bool HasComponent(Type type)
 		{
-			unsafe { return Native.Actor_HasComponent(ID, type); }
+            bool has = false;
+			unsafe { Native.Actor_HasComponent(ID, LookupComponentId(type), &has); }
+            return has;
 		}
 
 		public T? GetComponent<T>() where T : Component, new()
@@ -113,15 +133,11 @@ namespace Vortex
 
 		public bool RemoveComponent<T>() where T : Component
 		{
-			Type componentType = typeof(T);
-			bool removed;
+			unsafe { Native.Actor_RemoveComponent(ID, ComponentId<T>.Value); }
 
-			unsafe { removed = Native.Actor_RemoveComponent(ID, componentType); }
+			m_ComponentCache.Remove(typeof(T));
 
-			if (removed && m_ComponentCache.ContainsKey(componentType))
-				m_ComponentCache.Remove(componentType);
-
-			return removed;
+			return true;
 		}
 
 

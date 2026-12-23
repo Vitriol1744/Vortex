@@ -40,7 +40,7 @@ namespace Vortex
         }
     }
 
-	public enum ProjectionType : uint
+	public enum ProjectionType : int
 	{
 		Orthographic = 0,
 		Perspective = 1,
@@ -236,13 +236,13 @@ namespace Vortex
 
 			set
 			{
-				unsafe { Native.RigidBodyComponent_SetLinearVelocity(Actor.ID, &value); }
+				unsafe { Native.RigidBodyComponent_SetLinearVelocity(Actor.ID, value); }
 			}
 		}
 
 		public void AddForce(Vector3 force, ForceMode mode = ForceMode.Force)
 		{
-			unsafe { Native.RigidBodyComponent_AddForce(Actor.ID, &force, mode); }
+			unsafe { Native.RigidBodyComponent_AddForce(Actor.ID, force, mode); }
 		}
 
 		public void AddImpulse(Vector3 impulse) => AddForce(impulse, ForceMode.Impulse);

@@ -12,15 +12,12 @@ module;
 #include <Vortex/Reflection/Export.hpp>
 #include <Vortex/Serialization/Archive.hpp>
 
-#include <initializer_list>
-#include <span>
-#include <tuple>
 #include <type_traits>
-#include <utility>
 #include <variant>
 
 export module Vortex.Reflection.Reflection;
 
+import Prism.Containers.KeyValuePair;
 import Prism.Containers.Span;
 import Prism.Containers.Vector;
 import Prism.Core.Concepts;
@@ -68,6 +65,50 @@ export extern "C++"
 
             bool operator==(const StructValue&) const = default;
         };
+        struct EnumValue 
+        {
+            u32 Type = 0;
+            i64 Value = 0;
+            bool operator==(const EnumValue&) const = default;
+        };
+        struct EnumEntry { String Name; i64 Value; };
+        struct EnumInfo
+        {
+            String Name;
+            u32 ID = 0;
+            u8 Size = 4;
+            bool Signed = false;
+            bool Flags = false;
+            Vector<EnumEntry> Entries;
+
+            inline const EnumEntry* FindByName(StringView name) const
+            {
+                for (const auto& entry : Entries)
+                    if (entry.Name == name) return &entry;
+                return nullptr;
+            }
+            inline const EnumEntry* FindByValue(i64 value) const
+            {
+                for (const auto& entry : Entries)
+                    if (entry.Value == value) return &entry;
+                return nullptr;
+            }
+            inline bool IsValid(i64 v) const
+            {
+                if (!Flags) return FindByValue(v) != nullptr;
+                i64 known = 0;
+                for (const auto& entry : Entries) known |= entry.Value;
+                return (v & ~known) == 0;
+            }
+        };
+
+        template <typename T>
+        struct EnumReflection;
+        template <typename T>
+        concept ReflectedEnum = IsEnumV<T> && requires(T t) 
+        {
+            { EnumReflection<T>::Name } -> Prism::ConvertibleTo<const char*>;
+        };
 
         /// A plain data struct that can cross into scripts: it names itself
         /// for reflection,
@@ -92,10 +133,11 @@ export extern "C++"
 
         /// The struct id of T, or 0 when T isn't a reflected struct.
         template <typename T>
-        constexpr u32 StructIdOf()
+        constexpr u32 TypeIdOf()
         {
             using U = RemoveCvRefType<T>;
             if constexpr (ReflectedStruct<U>) return StructIdFromName(U::ReflectionName);
+            else if constexpr (ReflectedEnum<U>) return StructIdFromName(EnumReflection<U>::Name);
             else return 0;
         }
 
@@ -120,13 +162,14 @@ export extern "C++"
             /// A reflected struct; which one is carried next to the kind
             /// (StructValue::Type, ParamInfo::Struct, FieldInfo::Struct...).
             eStruct,
+            eEnum,
             eCount,
         };
 
         using ScriptValue
             = std::variant<std::monostate, bool, i32, u32, u64, i64, f32, f64, Math::Vec2,
                            Math::Vec3, Math::Vec4, Quat, String, ActorRef, AssetRef,
-                           StructValue>;
+                           StructValue, EnumValue>;
 
         static_assert(std::variant_size_v<ScriptValue>
                       == static_cast<usize>(ValueKind::eCount));
@@ -148,6 +191,7 @@ export extern "C++"
             else if constexpr (IsSameV<U, i64>) return ValueKind::eInt64;
             else if constexpr (IsSameV<U, f32>) return ValueKind::eFloat;
             else if constexpr (IsSameV<U, f64>) return ValueKind::eDouble;
+            else if constexpr (ReflectedEnum<U>) return ValueKind::eEnum;
             else if constexpr (IsSameV<U, Math::Vec2>) return ValueKind::eVec2;
             else if constexpr (IsSameV<U, Math::Vec3>) return ValueKind::eVec3;
             else if constexpr (IsSameV<U, Math::Vec4>) return ValueKind::eVec4;
@@ -323,6 +367,32 @@ export extern "C++"
             /// generators and the blueprint node palette cache against it.
             VT_REFLECTION_API u64                         Generation();
 
+            VT_REFLECTION_API void                      RegisterEnumInfo(EnumInfo info);
+            VT_REFLECTION_API const EnumInfo*                      FindEnum(u32 id);
+            VT_REFLECTION_API const EnumInfo*                      FindEnum(StringView name);
+            VT_REFLECTION_API const Vector<EnumInfo>&                      Enums();
+
+            VT_REFLECTION_API String EnumValueName(const EnumInfo& info, i64 value);
+            VT_REFLECTION_API bool ParseEnumValue(const EnumInfo& info, StringView text, i64& out);
+            inline i64 LoadEnumBits(const void* src, usize size, bool isSigned)
+            {
+                u64 raw = 0;
+                Memory::Copy(&raw, src, size);
+                if (isSigned && size < 8)
+                {
+                    const u64 sign = 1ull << (size * 8 - 1);
+                    raw = (raw ^ sign) - sign;
+                }
+
+                return static_cast<i64>(raw);
+            }
+            inline void StoreEnumBits(void* dst, usize size, i64 value) { Memory::Copy(dst, &value, size);}
+            template <ReflectedEnum T>
+            inline bool IsValidEnum(T value)
+            {
+                const EnumInfo* info = FindEnum(TypeIdOf<T>());
+                return !info || info->IsValid(static_cast<i64>(value));
+            }
             /// Same id again replaces the earlier entry. A struct with a
             /// different name whose id is taken (hash collision) is refused,
             /// logged and counted in RegistrationErrors(). Prefer
@@ -361,11 +431,13 @@ export extern "C++"
                 if constexpr (ReflectedStruct<U>)
                 {
                     StructValue out;
-                    out.Type = StructIdOf<U>();
+                    out.Type = TypeIdOf<U>();
                     out.Bytes.Resize(sizeof(U));
                     Memory::Copy(out.Bytes.Raw(), &value, sizeof(U));
                     return ScriptValue(Move(out));
                 }
+                else if constexpr (ReflectedEnum<U>)
+                    return EnumValue{TypeIdOf<U>(), static_cast<i64>(value)};
                 else return ScriptValue(value);
             }
 
@@ -380,10 +452,12 @@ export extern "C++"
                 {
                     U           out{};
                     const auto& data = std::get<StructValue>(value);
-                    if (data.Type == StructIdOf<U>() && data.Bytes.Size() == sizeof(U))
+                    if (data.Type == TypeIdOf<U>() && data.Bytes.Size() == sizeof(U))
                         Memory::Copy(&out, data.Bytes.Raw(), sizeof(U));
                     return out;
                 }
+                else if constexpr (ReflectedEnum<U>)
+                    return static_cast<U>(std::get<EnumValue>(value).Value);
                 else return std::get<U>(value);
             }
 
@@ -399,7 +473,7 @@ export extern "C++"
                 FieldInfo      field;
                 field.Name   = String(name);
                 field.Kind   = ValueKindOf<M>();
-                field.Struct = StructIdOf<M>();
+                field.Struct = TypeIdOf<M>();
                 field.Offset = static_cast<usize>(
                     reinterpret_cast<const u8*>(&(sample.*member))
                     - reinterpret_cast<const u8*>(&sample));
@@ -431,7 +505,7 @@ export extern "C++"
 
                 StructInfo info;
                 info.Name  = String(T::ReflectionName);
-                info.Id    = StructIdOf<T>();
+                info.Id    = TypeIdOf<T>();
                 info.Size  = sizeof(T);
                 info.Align = alignof(T);
                 for (const auto& field : fields) info.Fields.PushBack(field);
@@ -440,6 +514,19 @@ export extern "C++"
                 info.Default.Resize(sizeof(T));
                 Memory::Copy(info.Default.Raw(), &sample, sizeof(T));
                 RegisterStructInfo(Move(info));
+            }
+            template <ReflectedEnum T>
+            inline void RegisterEnum(InitializerList<Prism::KeyValuePair<const char*, T>> entries, bool flags = false)
+            {
+                EnumInfo info;
+                info.Name = String(EnumReflection<T>::Name);
+                info.ID = TypeIdOf<T>();
+                info.Size = sizeof(T);
+                info.Signed = IsSignedV<Prism::UnderlyingType<T>>;
+                info.Flags = flags;
+                for (auto& [name, value] : entries)
+                    info.Entries.PushBack({String(name), static_cast<i64>(value)});
+                RegisterEnumInfo(Move(info));
             }
 
             /// How a String crosses the C ABI: UTF-8, not null-terminated,
@@ -454,6 +541,9 @@ export extern "C++"
 
             namespace Detail
             {
+                VT_REFLECTION_API bool CheckEnumArg(StringView function, StringView param, u32 enumID, i64 value);
+                template <typename T>
+                inline constexpr bool IsEnumArg = ReflectedEnum<RemoveCvRefType<T>>;
                 /// Out of line so the exported template needs no macros.
                 /// Logs and counts in RegistrationErrors().
                 VT_REFLECTION_API void ReportParamCountMismatch(StringView function,
@@ -504,7 +594,10 @@ export extern "C++"
                     static constexpr usize Arity        = sizeof...(A);
                     /// Some parameter needs converting on the way in (String,
                     /// or a struct passed by pointer), so Fn can't be the thunk.
-                    static constexpr bool  NeedsAdapter = (!IsSameV<AbiType<A>, A> || ...);
+                    static constexpr bool  NeedsAdapter = ((!IsSameV<AbiType<A>, A> || IsEnumArg<A>) || ...);
+
+                    inline static String s_Name;
+                    inline static Vector<String> s_ParamNames;
 
                     template <usize... I>
                     static ScriptValue CallUnpacked(Span<const ScriptValue> args,
@@ -522,11 +615,35 @@ export extern "C++"
                         return CallUnpacked(args, IndexSequenceFor<A...>{});
                     }
 
+                    static bool EnumArgsValid(const AbiType<A>&... args)
+                    {
+                        usize i = 0;
+                        bool ok = true;
+                        (
+                            [&]
+                            {
+                                if constexpr (IsEnumArg<A>)
+                                    ok = ok && CheckEnumArg(s_Name.View(), i < s_ParamNames.Size() ? s_ParamNames[i].View() : StringView("?"),
+                                            TypeIdOf<A>(), static_cast<i64>(args));
+                                    ++i;
+                            }(),
+                        ...);
+                        return ok;
+                    }
                     /// Struct returns aren't portable across `delegate*
                     /// unmanaged`; an out pointer is.
-                    static void AbiThunk(AbiType<A>... args) { Fn(FromAbi<A>(args)...); }
+                    static void AbiThunk(AbiType<A>... args) 
+                    { 
+                        if (!EnumArgsValid(args...)) return;
+                        Fn(FromAbi<A>(args)...); 
+                    }
                     static void AbiThunkWithResult(AbiType<A>... args, AbiResult<R>* out)
                     {
+                        if (!EnumArgsValid(args...))
+                        {
+                            *out = AbiResult<R>{};
+                            return;
+                        }
                         if constexpr (IsStringArg<R>)
                         {
                             String& slot = StringReturnSlot();
@@ -549,7 +666,7 @@ export extern "C++"
                     {
                         Vector<ParamInfo> params;
                         constexpr ValueKind kinds[]   = {ValueKindOf<A>()..., ValueKind::eNone};
-                        constexpr u32       structs[] = {StructIdOf<A>()..., 0u};
+                        constexpr u32       structs[] = {TypeIdOf<A>()..., 0u};
                         usize               i         = 0;
                         for (const char* name : names)
                         {
@@ -588,12 +705,16 @@ export extern "C++"
                 FunctionInfo info;
                 info.Name         = String(name);
                 info.Return       = ValueKindOf<typename B::Result>();
-                info.ReturnStruct = StructIdOf<typename B::Result>();
+                info.ReturnStruct = TypeIdOf<typename B::Result>();
                 info.Params       = B::Params(paramNames);
                 info.Pure         = pure;
                 info.Tooltip      = String(tooltip);
                 info.Invoke       = &B::Invoke;
                 info.NativeThunk  = B::Thunk();
+
+                B::s_Name = String(name);
+                B::s_ParamNames.Clear();
+                for (const char* param : paramNames) B::s_ParamNames.PushBack(String(param));
                 RegisterFunction(Move(info));
             }
         } // namespace Reflection

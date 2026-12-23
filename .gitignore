@@ -5,6 +5,7 @@ build/
 Vortex-Android/.gradle/
 Vortex-Android/.idea/
 Vortex-Android/app/.cxx
+Vortex-ScriptCore/obj/
 
 # Horizon test server: generated manifest and release archives.
 Horizon/Server/www/

@@ -25,9 +25,10 @@ namespace Vortex
         internal static delegate* unmanaged<ulong, ulong> Actor_GetParent;
         internal static delegate* unmanaged<ulong, ulong, void> Actor_SetParent;
         internal static delegate* unmanaged<ulong, NativeArray<ulong>> Actor_GetChildren;
-        internal static delegate* unmanaged<ulong, ReflectionType, void> Actor_CreateComponent;
-        internal static delegate* unmanaged<ulong, ReflectionType, bool> Actor_HasComponent;
-        internal static delegate* unmanaged<ulong, ReflectionType, bool> Actor_RemoveComponent;
+        internal static delegate* unmanaged<NativeStringView, uint*, void> Actor_GetComponentTypeID;
+        internal static delegate* unmanaged<ulong, uint, void> Actor_CreateComponent;
+        internal static delegate* unmanaged<ulong, uint, bool*, void> Actor_HasComponent;
+        internal static delegate* unmanaged<ulong, uint, void> Actor_RemoveComponent;
 #pragma warning restore CS0649
     }
 }

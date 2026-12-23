@@ -45,10 +45,11 @@ namespace Vortex
 {
     namespace ScriptAPI 
     {
-        bool VT_SCRIPT_API_API RegisterComponents();
-        bool VT_SCRIPT_API_API RegisterScene();
-        bool VT_SCRIPT_API_API RegisterViewport();
-        bool VT_SCRIPT_API_API RegisterWindow();
+        void VT_SCRIPT_API_API RegisterComponents();
+        void VT_SCRIPT_API_API RegisterLog();
+        void VT_SCRIPT_API_API RegisterScene();
+        void VT_SCRIPT_API_API RegisterViewport();
+        void VT_SCRIPT_API_API RegisterWindow();
     };
 
     using stdstr_view = ::std::string_view;
@@ -70,12 +71,6 @@ namespace Vortex
 
             UnorderedMap<u64, ::Ref<ScriptInstance>> s_EntityInstances;
 
-            UnorderedMap<Coral::TypeId, std::function<void(Actor&)>>
-                s_CreateComponentFuncs;
-            UnorderedMap<Coral::TypeId, std::function<bool(Actor&)>>
-                s_HasComponentFuncs;
-            UnorderedMap<Coral::TypeId, std::function<void(Actor&)>>
-                                    s_RemoveComponentFuncs;
 
             // Reflection (built lazily after each load).
             u64                     s_Generation   = 0;
@@ -116,6 +111,52 @@ namespace Vortex
                         return mapping.Kind;
                 return ValueKind::eNone;
             }
+            bool IsManagedEnum(const Coral::Type& type)
+            {
+                auto& base = const_cast<Coral::Type&>(type).GetBaseType();
+                return base && TakeString(base.GetFullName()) == StringView("System.Enum");
+            }
+            StringView NextPiece(StringView text, usize& pos)
+            {
+                usize end = pos;
+                while (end < text.Size() && text[end] != '|') ++end;
+                StringView piece = text.Substr(pos, end - pos);
+                pos = end + 1;
+                return piece;
+            }
+            u32 RegisterManagedEnum(const String& fullName)
+            {
+                auto& helper = s_CoreAssembly->GetLocalType("Vortex.EnumReflection");
+                if (!helper) return 0;
+
+                Coral::String name = Coral::String::New(std::string_view(fullName.Raw()));
+                Coral::String described = helper.InvokeStaticMethod<Coral::String>("Describe", name);
+                Coral::String::Free(name);
+                if (!described.Data()) return 0;
+                String text = TakeString(described);
+                if (text.Size() == 0) return 0;
+
+                StringView view = text.View();
+                usize pos = 0;
+                EnumInfo info;
+                info.Name = fullName;
+                info.ID = StructIdFromName(fullName.Raw());
+                info.Size = static_cast<u8>(ToNumber<i64>(NextPiece(view, pos)));
+                info.Flags = NextPiece(view, pos) == StringView("1");
+                info.Signed = NextPiece(view, pos) == StringView("1");
+                while (pos <= view.Size())
+                {
+                    StringView entry = NextPiece(view, pos);
+                    usize eq = 0;
+                    while (eq < entry.Size() && entry[eq] != '=') ++eq;
+                    if (eq == entry.Size()) continue;
+                    info.Entries.PushBack({String(entry.Substr(0, eq)), ToNumber<i64>(entry.Substr(eq + 1))});
+                }
+
+                const u32 id = info.ID;
+                Reflection::RegisterEnumInfo(Move(info));
+                return id;
+            }
 
             /// A blittable field's bytes as T. The buffer is the largest
             /// field we marshal (Vector4), so a mismatched size can't overrun.
@@ -126,7 +167,7 @@ namespace Vortex
                 alignas(8) u8 buffer[16]{};
                 object.GetFieldValueRaw(name, buffer);
                 T value{};
-                std::memcpy(&value, buffer, sizeof(T));
+                Memory::Copy(&value, buffer, sizeof(T));
                 return value;
             }
             template <typename T>
@@ -135,7 +176,7 @@ namespace Vortex
             {
                 static_assert(sizeof(T) <= 16);
                 alignas(8) u8 buffer[16]{};
-                std::memcpy(buffer, &value, sizeof(T));
+                Memory::Copy(buffer, &value, sizeof(T));
                 object.SetFieldValueRaw(name, buffer);
             }
 
@@ -179,6 +220,15 @@ namespace Vortex
                         Coral::String managed{};
                         object.GetFieldValueRaw(name, &managed);
                         out = TakeString(managed);
+                        return true;
+                    }
+                    case ValueKind::eEnum:
+                    {
+                        const EnumInfo* info = Reflection::FindEnum(field.Struct);
+                        if (!info) return false;
+                        alignas(8) u8 buffer[16]{};
+                        object.GetFieldValueRaw(name, buffer);
+                        out = EnumValue{info->ID, Reflection::LoadEnumBits(buffer, info->Size, info->Signed)};
                         return true;
                     }
                     default: return false;
@@ -227,6 +277,17 @@ namespace Vortex
                             std::string_view(text.Raw(), text.Size()));
                         object.SetFieldValueRaw(name, &managed);
                         Coral::String::Free(managed);
+                        return true;
+                    }
+                    case ValueKind::eEnum:
+                    {
+                        const auto& v = std::get<EnumValue>(value);
+                        const EnumInfo* info = Reflection::FindEnum(field.Struct);
+                        if (!info || v.Type != info->ID) return false;
+
+                        alignas(8) u8 buffer[16]{};
+                        Reflection::StoreEnumBits(buffer, info->Size, v.Value);
+                        object.SetFieldValueRaw(name, buffer);
                         return true;
                     }
                     default: return false;
@@ -281,8 +342,13 @@ namespace Vortex
                         entry.TypeName
                             = TakeString(field.GetType().GetFullName());
                         entry.Kind = KindOfTypeName(entry.TypeName);
+                        if (entry.Kind == ValueKind::eNone && IsManagedEnum(field.GetType()))
+                        {
+                            entry.Struct = RegisterManagedEnum(entry.TypeName);
+                            if (entry.Struct != 0) entry.Kind = ValueKind::eEnum;
+                        }
                         if (!ReadField(probe, entry, entry.Default))
-                            entry.Default = DefaultValue(entry.Kind);
+                            entry.Default = DefaultValue(entry.Kind, entry.Struct);
                         info.Fields.PushBack(Move(entry));
                     }
                     if (probe.IsValid()) probe.Destroy();
@@ -292,61 +358,6 @@ namespace Vortex
                     s_Classes.begin(), s_Classes.end(),
                     [](const ScriptClassInfo& a, const ScriptClassInfo& b)
                     { return a.FullName.Compare(b.FullName) < 0; });
-            }
-
-            // Actor ID parameters are u64: C# passes a ulong.
-
-            void Actor_CreateComponent(u64                   entityID,
-                                       Coral::ReflectionType componentType)
-            {
-                VtICallGetActor(actor, entityID, );
-                Coral::Type& type = componentType;
-                VtICallValidateVoid(type, "invalid component type");
-
-                // Adding a component the actor already has is a no-op.
-                if (auto it = s_HasComponentFuncs.Find(type.GetTypeId());
-                    it != s_HasComponentFuncs.end() && it->Value(actor))
-                    return;
-
-                auto it = s_CreateComponentFuncs.Find(type.GetTypeId());
-                VtICallValidateVoid(
-                    it != s_CreateComponentFuncs.end(),
-                    "component type isn't registered with the engine");
-                it->Value(actor);
-            }
-
-            bool Actor_HasComponent(u64                   entityID,
-                                    Coral::ReflectionType componentType)
-            {
-                VtICallGetActor(actor, entityID, false);
-                Coral::Type& type = componentType;
-                VtICallValidate(type, false, "invalid component type");
-
-                auto it = s_HasComponentFuncs.Find(type.GetTypeId());
-                VtICallValidate(
-                    it != s_HasComponentFuncs.end(), false,
-                    "component type isn't registered with the engine");
-                return it->Value(actor);
-            }
-
-            bool Actor_RemoveComponent(u64                   entityID,
-                                       Coral::ReflectionType componentType)
-            {
-                VtICallGetActor(actor, entityID, false);
-                Coral::Type& type = componentType;
-                VtICallValidate(type, false, "invalid component type");
-
-                // Removing a component the actor doesn't have returns false.
-                if (auto it = s_HasComponentFuncs.Find(type.GetTypeId());
-                    it == s_HasComponentFuncs.end() || !it->Value(actor))
-                    return false;
-
-                auto it = s_RemoveComponentFuncs.Find(type.GetTypeId());
-                VtICallValidate(
-                    it != s_RemoveComponentFuncs.end(), false,
-                    "component type isn't registered with the engine");
-                it->Value(actor);
-                return true;
             }
 
             void Renderer2D_DrawQuads(const glm::mat4* transforms,
@@ -365,14 +376,6 @@ namespace Vortex
 
             // Physics -------------------------------------------------------
 
-            /// Mirrors Vortex.ForceMode.
-            enum class ForceMode : i32
-            {
-                eForce   = 0,
-                eImpulse = 1,
-                eCount,
-            };
-
             /// Mirrors Vortex.RaycastHit (Pack = 4).
 #pragma pack(push, 4)
             struct ManagedRaycastHit
@@ -384,33 +387,6 @@ namespace Vortex
             };
 #pragma pack(pop)
             static_assert(sizeof(ManagedRaycastHit) == 36);
-
-            void RigidBodyComponent_GetLinearVelocity(u64        entityID,
-                                                      glm::vec3* outVelocity)
-            {
-                VtICallValidatePointerVoid(outVelocity);
-                *outVelocity = glm::vec3(0.0f);
-                VtICallGetComponent(RigidBodyComponent, rb, entityID, );
-                *outVelocity = rb.LinearVelocity;
-            }
-
-            void RigidBodyComponent_SetLinearVelocity(u64        entityID,
-                                                      glm::vec3* inVelocity)
-            {
-                VtICallValidatePointerVoid(inVelocity);
-                VtICallGetComponent(RigidBodyComponent, rb, entityID, );
-                rb.SetLinearVelocity(*inVelocity);
-            }
-
-            void RigidBodyComponent_AddForce(u64 entityID, glm::vec3* inForce,
-                                             ForceMode mode)
-            {
-                VtICallValidatePointerVoid(inForce);
-                VtICallValidateEnum(mode, ForceMode::eCount, );
-                VtICallGetComponent(RigidBodyComponent, rb, entityID, );
-                if (mode == ForceMode::eImpulse) rb.AddImpulse(*inForce);
-                else rb.AddForce(*inForce);
-            }
 
             void Physics_Raycast(glm::vec3* inOrigin, glm::vec3* inDirection,
                                  f32 maxDistance, u64 ignoredActor,
@@ -441,45 +417,6 @@ namespace Vortex
                     = {hit.Position[0], hit.Position[1], hit.Position[2]};
                 outHit->Normal = {hit.Normal[0], hit.Normal[1], hit.Normal[2]};
                 outHit->Distance = hit.Distance;
-            }
-            /// Lets Actor.Has/Create/RemoveComponent<T>() reach component T
-            /// through its managed type.
-            template <typename T>
-            void RegisterComponent(StringView managedName)
-            {
-                auto& type = s_CoreAssembly->GetLocalType(managedName.Raw());
-                if (!type)
-                {
-                    VtCoreWarn("ScriptEngine: no managed component type '{}'",
-                               managedName);
-                    return;
-                }
-                auto id = type.GetTypeId();
-                s_HasComponentFuncs[id]
-                    = [](Actor& actor) { return actor.HasComponent<T>(); };
-                s_CreateComponentFuncs[id] = [](Actor& actor)
-                {
-                    if (!actor.HasComponent<T>()) actor.AddComponent<T>();
-                };
-                s_RemoveComponentFuncs[id]
-                    = [](Actor& actor) { actor.RemoveComponent<T>(); };
-            }
-
-            void RegisterComponents()
-            {
-                s_HasComponentFuncs.Clear();
-                s_CreateComponentFuncs.Clear();
-                s_RemoveComponentFuncs.Clear();
-                RegisterComponent<TagComponent>("Vortex.TagComponent");
-                RegisterComponent<TransformComponent>(
-                    "Vortex.TransformComponent");
-                RegisterComponent<CameraComponent>("Vortex.CameraComponent");
-                RegisterComponent<RigidBodyComponent>(
-                    "Vortex.RigidBodyComponent");
-                RegisterComponent<BoxColliderComponent>(
-                    "Vortex.BoxColliderComponent");
-                RegisterComponent<SphereColliderComponent>(
-                    "Vortex.SphereColliderComponent");
             }
         } // namespace
 
@@ -521,6 +458,7 @@ namespace Vortex
 
             Reflection::ResetRegistrationErrors();
             ScriptAPI::RegisterComponents();
+            ScriptAPI::RegisterLog();
             ScriptAPI::RegisterScene();
             ScriptAPI::RegisterViewport();
             ScriptAPI::RegisterWindow();
@@ -536,19 +474,9 @@ namespace Vortex
                 s_CoreAssembly->AddInternalCall("Vortex.Native", field, fn.NativeThunk);
             }
 
-            VtICallRegister(*s_CoreAssembly, Actor_CreateComponent);
-            VtICallRegister(*s_CoreAssembly, Actor_HasComponent);
-            VtICallRegister(*s_CoreAssembly, Actor_RemoveComponent);
-
             VtICallRegister(*s_CoreAssembly, Renderer2D_DrawQuads);
-            VtICallRegister(*s_CoreAssembly,
-                            RigidBodyComponent_GetLinearVelocity);
-            VtICallRegister(*s_CoreAssembly,
-                            RigidBodyComponent_SetLinearVelocity);
-            VtICallRegister(*s_CoreAssembly, RigidBodyComponent_AddForce);
             VtICallRegister(*s_CoreAssembly, Physics_Raycast);
             s_CoreAssembly->UploadInternalCalls();
-            RegisterComponents();
             s_Loaded       = true;
             s_ClassesBuilt = false;
             ++s_Generation;

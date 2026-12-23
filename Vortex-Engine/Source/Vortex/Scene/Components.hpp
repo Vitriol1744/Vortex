@@ -666,6 +666,8 @@ namespace Vortex
         eVector3,
         eVector4,
         eString,
+        eEnum,
+        eCount,
     };
 
     /// Bytes a field of `type` takes in a ScriptFieldValue (and in the
@@ -683,6 +685,7 @@ namespace Vortex
             case ScriptFieldType::eVector2: return 8;
             case ScriptFieldType::eVector3: return 12;
             case ScriptFieldType::eVector4: return 16;
+            case ScriptFieldType::eEnum: return 8;
             default: return 0;
         }
     }
@@ -737,6 +740,12 @@ namespace Vortex
                     for (usize i = 0; i < count; ++i) archive.Write(kKeys[i], components[i]);
                     break;
                 }
+                case ScriptFieldType::eEnum:
+                {
+                    archive.Write("value", Get<i64>());
+                    archive.Write("enum", Text.View());
+                    break;
+                }
                 default: break;
             }
         }
@@ -744,7 +753,7 @@ namespace Vortex
         {
             i32 type = 0;
             if (!reader.Read("name", Name) || !reader.Read("type", type)) return false;
-            if (type <= 0 || type > static_cast<i32>(ScriptFieldType::eString)) return false;
+            if (type <= 0 || type >= static_cast<i32>(ScriptFieldType::eCount)) return false;
             Type = static_cast<ScriptFieldType>(type);
             switch (Type)
             {
@@ -761,6 +770,14 @@ namespace Vortex
                 case ScriptFieldType::eFloat: { f32 v = 0; reader.Read("value", v); Set(v); break; }
                 case ScriptFieldType::eDouble: { f64 v = 0; reader.Read("value", v); Set(v); break; }
                 case ScriptFieldType::eString: reader.Read("value", Text); break;
+                case ScriptFieldType::eEnum:
+                {
+                    i64 v = 0;
+                    reader.Read("value", v);
+                    Set(v);
+                    reader.Read("enum", Text);
+                    break;
+                }
                 default:
                 {
                     f32 components[4]{};

@@ -37,6 +37,19 @@ export namespace Vortex
             case ScriptFieldType::eVector3: return field.Get<Math::Vec3>();
             case ScriptFieldType::eVector4: return field.Get<Math::Vec4>();
             case ScriptFieldType::eString: return field.Text;
+            case ScriptFieldType::eEnum: 
+            {
+                StringView text = field.Text.View();
+                usize colon = 0;
+                while (colon < text.Size() && text[colon] != ':') ++colon;
+
+                const EnumInfo* info = Reflection::FindEnum(text.Substr(0, colon));
+                if (!info) return {};
+                EnumValue value{info->ID, field.Get<i64>()};
+                if (colon < text.Size())
+                    Reflection::ParseEnumValue(*info, text.Substr(colon + 1), value.Value);
+                return value;
+            }
             default: return {};
         }
     }
@@ -56,7 +69,9 @@ export namespace Vortex
             case ValueKind::eVec2:
             case ValueKind::eVec3:
             case ValueKind::eVec4:
-            case ValueKind::eString: return true;
+            case ValueKind::eString: 
+            case ValueKind::eEnum: 
+                return true;
             default: return false;
         }
     }
@@ -107,6 +122,19 @@ export namespace Vortex
                 out.Type = ScriptFieldType::eString;
                 out.Text = std::get<String>(value);
                 return true;
+            case ValueKind::eEnum:
+            {
+                const auto& v = std::get<EnumValue>(value);
+                const EnumInfo* info = Reflection::FindEnum(v.Type);
+                if (!info) return false;
+
+                out.Type = ScriptFieldType::eEnum;
+                out.Set(v.Value);
+                out.Text = info->Name;
+                out.Text += ':';
+                out.Text += Reflection::EnumValueName(*info, v.Value).View();
+                return true;
+            }
             default: return false;
         }
     }

@@ -12,6 +12,15 @@
 
 import Vortex.Reflection.Reflection;
 
+namespace Vortex
+{
+    template <>
+    struct EnumReflection<ProjectionType>
+    {
+        static constexpr const char* Name = "Vortex.ProjectionType";
+    };
+};
+
 namespace Vortex::ScriptAPI
 {
     namespace 
@@ -26,7 +35,7 @@ namespace Vortex::ScriptAPI
         // (blueprints, inspector), and SetData rejects an all-zero camera.
         struct CameraData
         {
-            u32 Projection = static_cast<u32>(ProjectionType::ePerspective);  
+            ProjectionType Projection = ProjectionType::ePerspective;  
             f32 FieldOfView = 60.0f;
             f32 PerspectiveNear = 0.1f;
             f32 PerspectiveFar = 1000.0f;
@@ -39,6 +48,7 @@ namespace Vortex::ScriptAPI
 
             static constexpr const char* ReflectionName = "Camera";
         };
+        static_assert(sizeof(ProjectionType) == 4);
         static_assert(sizeof(CameraData) == 40,
                       "must match the layout of Vortex.CameraData");
 
@@ -47,7 +57,7 @@ namespace Vortex::ScriptAPI
             VtICallGetComponent(CameraComponent, camera, actor.ID, {});
 
             CameraData data;
-            data.Projection       = static_cast<u32>(camera.Projection);
+            data.Projection       = camera.Projection;
             data.FieldOfView      = camera.FieldOfView;
             data.PerspectiveNear  = camera.PerspectiveNear;
             data.PerspectiveFar   = camera.PerspectiveFar;
@@ -63,7 +73,8 @@ namespace Vortex::ScriptAPI
 
         void SetData(ActorRef actor, const CameraData data)
         {
-            VtICallValidateEnum(data.Projection, 2, );
+            VtICallValidateVoid(Reflection::IsValidEnum(data.Projection), 
+                    "projection {} is out of range", static_cast<i32>(data.Projection));
             VtICallValidateVoid(data.FieldOfView > 0.0f
                                     && data.FieldOfView < 180.0f,
                                 "field of view {} is outside (0, 180)",
@@ -76,8 +87,7 @@ namespace Vortex::ScriptAPI
                                 data.AspectRatio);
 
             VtICallGetComponent(CameraComponent, camera, actor.ID, );
-            camera.Projection
-                = static_cast<ProjectionType>(data.Projection);
+            camera.Projection = data.Projection;
             camera.FieldOfView      = data.FieldOfView;
             camera.PerspectiveNear  = data.PerspectiveNear;
             camera.PerspectiveFar   = data.PerspectiveFar;
@@ -92,6 +102,10 @@ namespace Vortex::ScriptAPI
 
     void RegisterCamera()
     {
+        Reflection::RegisterEnum<ProjectionType>({
+            { "Orthographic", ProjectionType::eOrthographic},
+            { "Perspective", ProjectionType::ePerspective},
+        });
         Reflection::RegisterStruct<CameraData>({
             Reflection::Field(&CameraData::Projection, "Projection"),
             Reflection::Field(&CameraData::FieldOfView, "FieldOfView"),

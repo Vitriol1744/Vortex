@@ -309,6 +309,47 @@ namespace Vortex::Editor::Inspector
             return {};
         }
 
+        bool EnumWidget(const char* id, EnumValue& value)
+        {
+            const EnumInfo* info = Reflection::FindEnum(value.Type);
+            if (!info) return ImGui::DragScalar(id, ImGuiDataType_S64, &value.Value, 0.2f);
+
+            if (info->Flags)
+            {
+                bool changed = false;
+                ImGui::PushID(id);
+                for (const auto& entry : info->Entries)
+                {
+                    if (entry.Value == 0) continue;
+                    bool on = (value.Value & entry.Value) == entry.Value;
+                    if (!ImGui::Checkbox(entry.Name.Raw(), &on)) continue;
+                    value.Value = on ? (value.Value | entry.Value) : (value.Value & ~entry.Value);
+                    changed = true;
+                }
+
+                ImGui::PopID();
+                return changed;
+            }
+
+            const EnumEntry* current = info->FindByValue(value.Value);
+            char unknown[32];
+            std::snprintf(unknown, sizeof(unknown), "<%lld>", static_cast<long long>(value.Value));
+            if (!ImGui::BeginCombo(id, current ? current->Name.Raw() : unknown)) return false;
+            bool changed = false;
+            for (const auto& entry : info->Entries)
+            {
+                const bool selected = entry.Value == value.Value;
+                if (ImGui::Selectable(entry.Name.Raw(), selected) && !selected)
+                {
+                    value.Value = entry.Value;
+                    changed = true;
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+            return changed;
+        }
+
         /// The value widget of one field. Returns true when edited.
         bool FieldWidget(const char* id, ScriptValue& value)
         {
@@ -340,6 +381,7 @@ namespace Vortex::Editor::Inspector
                                               &std::get<Math::Vec4>(value).x, 4, 0.05f,
                                               nullptr, nullptr, "%.3f");
                 case ValueKind::eString: return UI::InputText(id, std::get<String>(value));
+                case ValueKind::eEnum: return EnumWidget(id, std::get<EnumValue>(value));
                 default: return false;
             }
         }

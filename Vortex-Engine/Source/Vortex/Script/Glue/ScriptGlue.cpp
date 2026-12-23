@@ -24,37 +24,6 @@ namespace Vortex
 {
     namespace ScriptEngine::ScriptGlue
     {
-        using Log::LogLevel;
-        void Log_LogMessage(LogLevel level, Coral::String message)
-        {
-            // Prism::Format has no formatter for std::string_view.
-            const char* data    = message.Data();
-            StringView  msgView = data ? StringView(data) : StringView();
-
-            switch (level)
-            {
-                case LogLevel::eDebug:
-                    VtDebugTag("Managed", "{}", msgView);
-                    break;
-                case LogLevel::eTrace:
-                    VtTraceTag("Managed", "{}", msgView);
-                    break;
-                case LogLevel::eInfo:
-                    VtInfoTag("Managed", "{}", msgView);
-                    break;
-                case LogLevel::eWarn:
-                    VtWarnTag("Managed", "{}", msgView);
-                    break;
-                case LogLevel::eError:
-                    VtErrorTag("Managed", "{}", msgView);
-                    break;
-                case LogLevel::eFatal:
-                    VtFatalTag("Managed", "{}", msgView);
-                    break;
-                default: VtCoreInfo("[Managed] {}", msgView); break;
-            }
-        }
-
         void Input_IsKeyPressed(i16 keycode, bool* outIsPressed)
         {
             VtICallValidatePointerVoid(outIsPressed);
@@ -74,7 +43,6 @@ namespace Vortex
             VtCoreTrace("Registering internal calls for assembly: {}",
                         coreAssembly.GetName().data());
 
-            VtICallRegister(coreAssembly, Log_LogMessage);
             VtICallRegister(coreAssembly, Input_IsKeyPressed);
             VtICallRegister(coreAssembly, Input_IsKeyReleased);
 

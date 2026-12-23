@@ -33,13 +33,18 @@ namespace Vortex
             static auto* structs = new Vector<StructInfo>();
             return *structs;
         }
+        Vector<EnumInfo>& EnumList()
+        {
+            static auto* enums = new Vector<EnumInfo>();
+            return *enums;
+        }
         u64   s_Generation         = 0;
         usize s_RegistrationErrors = 0;
 
         constexpr const char* kKindNames[] = {
             "None",    "bool",    "int",        "uint", "ulong",   "long",  "float", "double",
             "Vector2", "Vector3", "Vector4",    "Quaternion", "string", "Actor", "Asset",
-            "struct",
+            "struct", "enum",
         };
         static_assert(Prism::Size(kKindNames) == static_cast<usize>(ValueKind::eCount));
 
@@ -77,6 +82,12 @@ namespace Vortex
                         v.Bytes.Resize(nested->Size);
                         Memory::Copy(v.Bytes.Raw(), base + field.Offset, nested->Size);
                     }
+                    else if constexpr (IsSameV<T, EnumValue>)
+                    {
+                        const EnumInfo* info = Reflection::FindEnum(field.Struct);
+                        if (!info) return;
+                        v.Value = Reflection::LoadEnumBits(base + field.Offset, info->Size, info->Signed);
+                    }
                     else Memory::Copy(&v, base + field.Offset, sizeof(T));
                 },
                 value);
@@ -99,6 +110,12 @@ namespace Vortex
                         if (!nested || v.Type != field.Struct || v.Bytes.Size() != nested->Size)
                             return;
                         Memory::Copy(base + field.Offset, v.Bytes.Raw(), nested->Size);
+                    }
+                    else if constexpr (IsSameV<T, EnumValue>)
+                    {
+                        const EnumInfo* info = Reflection::FindEnum(field.Struct);
+                        if (!info || v.Type != field.Struct) return;
+                        Reflection::StoreEnumBits(base + field.Offset, info->Size, v.Value);
                     }
                     else Memory::Copy(base + field.Offset, &v, sizeof(T));
                 },
@@ -157,6 +174,39 @@ namespace Vortex
             value = Move(data);
             return true;
         }
+
+        void WriteEnum(ArchiveWriter& writer, const EnumValue& value)
+        {
+            const EnumInfo* info = Reflection::FindEnum(value.Type);
+            if (!info) return;
+            
+            writer.Write("enum", info->Name.View());
+            writer.Write("value", value.Value); 
+
+            String name = Reflection::EnumValueName(*info, value.Value);
+            if (name.Size() > 0) writer.Write("name", name.View());
+        }
+        bool ReadEnum(ArchiveReader& reader, ScriptValue& value)
+        {
+            String enumName;
+            if (!reader.Read("enum", enumName)) return false;
+
+            const EnumInfo* info = Reflection::FindEnum(enumName.View());
+            if (!info)
+            {
+                VtCoreWarnTag("Reflection", "Saved value of unknown enum `{}`", enumName);
+                return false;
+            }
+
+            EnumValue out = std::get<EnumValue>(DefaultValue(ValueKind::eEnum, info->ID));
+            String name;
+            i64 raw = 0;
+            if (reader.Read("name", name) && Reflection::ParseEnumValue(*info, name.View(), out.Value))
+                ;
+            else if (reader.Read("value", raw)) out.Value = raw;
+            value = out;
+            return true;
+        }
     } // namespace
 
     ScriptValue DefaultValue(ValueKind kind, u32 structType)
@@ -185,6 +235,13 @@ namespace Vortex
                     value.Bytes = info->Default;
                 return value;
             }
+            case ValueKind::eEnum:
+            {
+                EnumValue value{structType, 0};
+                const EnumInfo* info = Reflection::FindEnum(structType);
+                if (info && !info->Flags && info->Entries.Size() > 0) value.Value = info->Entries[0].Value;
+                return value;
+            }
             default: return {};
         }
     }
@@ -195,10 +252,15 @@ namespace Vortex
         return i < Prism::Size(kKindNames) ? StringView(kKindNames[i]) : StringView("?");
     }
 
-    StringView TypeName(ValueKind kind, u32 structType)
+    StringView TypeName(ValueKind kind, u32 typeId)
     {
+        if (kind == ValueKind::eEnum)
+        {
+            const EnumInfo* info = Reflection::FindEnum(typeId);
+            return info ? info->Name.View() : StringView("enum ?");
+        }
         if (kind != ValueKind::eStruct) return ValueKindName(kind);
-        const StructInfo* info = Reflection::FindStruct(structType);
+        const StructInfo* info = Reflection::FindStruct(typeId);
         return info ? info->Name.View() : StringView("struct ?");
     }
 
@@ -219,6 +281,7 @@ namespace Vortex
                 // glm::quat indexes as x, y, z, w.
                 else if constexpr (IsSameV<T, Quat>) WriteComponents(writer, v, 4);
                 else if constexpr (IsSameV<T, StructValue>) WriteStruct(writer, v);
+                else if constexpr (IsSameV<T, EnumValue>) WriteEnum(writer, v);
                 else writer.Write("value", v);
             },
             value);
@@ -231,6 +294,7 @@ namespace Vortex
             || type >= static_cast<i32>(ValueKind::eCount))
             return false;
         if (static_cast<ValueKind>(type) == ValueKind::eStruct) return ReadStruct(reader, value);
+        if (static_cast<ValueKind>(type) == ValueKind::eEnum) return ReadEnum(reader, value);
 
         value = DefaultValue(static_cast<ValueKind>(type));
         std::visit(
@@ -245,6 +309,7 @@ namespace Vortex
                 else if constexpr (IsSameV<T, Math::Vec4>) ReadComponents(reader, v, 4);
                 else if constexpr (IsSameV<T, Quat>) ReadComponents(reader, v, 4);
                 else if constexpr (IsSameV<T, StructValue>) return;
+                else if constexpr (IsSameV<T, EnumValue>) return;
                 else reader.Read("value", v);
             },
             value);
@@ -289,6 +354,26 @@ namespace Vortex
         usize RegistrationErrors() { return s_RegistrationErrors; }
         void  ResetRegistrationErrors() { s_RegistrationErrors = 0; }
 
+        void RegisterEnumInfo(EnumInfo info)
+        {
+            for (auto& existing : EnumList())
+            {
+                if (existing.ID != info.ID) continue;
+                if (existing.Name != info.Name)
+                {
+                    VtCoreErrorTag("Reflection",
+                                   "RegisterEnum '{}': id {} is taken by '{}' (rename one)",
+                                   info.Name, info.ID, existing.Name);
+                    ++s_RegistrationErrors;
+                    return;
+                }
+                ++s_Generation;
+                existing = Move(info);
+                return;
+            }
+            ++s_Generation;
+            EnumList().PushBack(Move(info));
+        }
         void RegisterStructInfo(StructInfo info)
         {
             for (auto& existing : StructList())
@@ -309,6 +394,56 @@ namespace Vortex
             ++s_Generation;
             StructList().PushBack(Move(info));
         }
+
+        const EnumInfo* FindEnum(u32 id)
+        {
+            if (id == 0) return nullptr;
+            for (const auto& info : EnumList())
+                if (info.ID == id) return &info;
+            return nullptr;
+        }
+        const EnumInfo* FindEnum(StringView name)
+        {
+            for (const auto& info : EnumList())
+                if (info.Name == name) return &info;
+            return nullptr;
+        }
+        const Vector<EnumInfo>& Enums() { return EnumList(); }
+
+        String EnumValueName(const EnumInfo& info, i64 value)
+        {
+            if (const EnumEntry* exact = info.FindByValue(value)) return exact->Name;
+            if (!info.Flags) return "";
+            String text;
+            i64    rest = value;
+            for (const auto& entry : info.Entries)
+            {
+                if (entry.Value == 0 || (value & entry.Value) != entry.Value) continue;
+                if (text.Size() > 0) text += '|';
+                text += entry.Name.View();
+                rest &= ~entry.Value;
+            }
+            return rest == 0 ? text : String{};
+        }
+        bool ParseEnumValue(const EnumInfo& info, StringView text, i64& out)
+        {
+            if (text.Size() == 0) return false;
+            i64   value = 0;
+            usize start = 0;
+            while (start <= text.Size())
+            {
+                usize end = start;
+                while (end < text.Size() && text[end] != '|') ++end;
+                const EnumEntry* entry = info.FindByName(text.Substr(start, end - start));
+                // A plain enum is exactly one name.
+                if (!entry || (!info.Flags && start != 0)) return false;
+                value |= entry->Value;
+                start = end + 1;
+            }
+            out = value;
+            return true;
+        }
+
 
         const StructInfo* FindStruct(u32 id)
         {
@@ -341,8 +476,13 @@ namespace Vortex
                 const ValueKind  kind  = KindOf(args[i]);
                 const u32        type  = kind == ValueKind::eStruct
                                            ? std::get<StructValue>(args[i]).Type
-                                           : 0;
-                if (kind == param.Kind && type == param.Struct) continue;
+                                           : kind == ValueKind::eEnum ? std::get<EnumValue>(args[i]).Type : 0;
+                if (kind == param.Kind && type == param.Struct) 
+                {
+                    if (kind == ValueKind::eEnum && !Detail::CheckEnumArg(fn.Name.View(), param.Name.View(), type, std::get<EnumValue>(args[i]).Value))
+                        return {};
+                    continue;
+                }
                 VtCoreErrorTag("Reflection", "{}: argument '{}' is {}, expected {}", fn.Name,
                                param.Name, TypeName(kind, type),
                                TypeName(param.Kind, param.Struct));
@@ -353,6 +493,14 @@ namespace Vortex
 
         namespace Detail
         {
+            bool CheckEnumArg(StringView function, StringView param, u32 enumID, i64 value)
+            {
+                const EnumInfo* info = FindEnum(enumID);
+                if (!info || info->IsValid(value)) return true;
+
+                VtCoreErrorTag("Reflection", "{}: '{}' = {} isn't a valid {}", function, param, value, info->Name);
+                return false;
+            }
             String& StringReturnSlot()
             {
                 thread_local String slot;
