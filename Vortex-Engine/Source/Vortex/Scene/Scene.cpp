@@ -157,8 +157,8 @@ namespace Vortex
         // Bodies exist before scripts' OnCreate, so they can push them.
         if (m_IsPlaying) OnRuntimeStop();
 
-        StartSystems();
         StartPhysics();
+        StartSystems();
     }
     void Scene::OnRuntimeStop()
     {
@@ -240,6 +240,7 @@ namespace Vortex
         if (m_IsPlaying)
             for (auto& active : m_Systems)
                 active.System->OnRuntimeUpdate(*this, ts);
+        FirstPerson::Update(*this, deltaTime);
         if (m_Physics) m_Physics->Simulate(deltaTime);
         // After physics, so the camera and gun follow where the body ended.
         FirstPerson::LateUpdate(*this, deltaTime);
