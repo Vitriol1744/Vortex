@@ -8,6 +8,7 @@ set (MODULE_NAME Vortex-Reflection)
 set (MODULE_TYPE STATIC)
 
 set (SOURCES
+    FieldStorage.cpp
     Reflection.cpp
 )
 
@@ -25,6 +26,7 @@ vt_add_module(${MODULE_NAME}
 )
 
 target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
+    FieldStorage.ixx
     Reflection.ixx
     ScriptClass.ixx
 )

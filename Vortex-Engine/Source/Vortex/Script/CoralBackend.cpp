@@ -8,6 +8,7 @@
 
 import Prism.String.StringUtils;
 
+import Vortex.Reflection.FieldStorage;
 import Vortex.Reflection.Reflection;
 import Vortex.Reflection.ScriptClass;
 import Vortex.Script.CoralBackend;
@@ -146,54 +147,83 @@ namespace Vortex
 
     ScriptHandle CoralScriptBackend::Create(StringView className, Scene& scene, Entity entity)
     {
-        return 0;
         VtCoreAssert(m_IsLoaded);
         VtCoreAssert(m_CoreAssembly);
         VtCoreAssert(m_AppAssembly);
 
-        Actor actor(entity, scene);
-        if (!actor.HasComponent<ScriptComponent>())
-        {
-            const char* tag = actor.HasComponent<TagComponent>() ? actor.GetComponent<TagComponent>() : "Untagged";
-            VtCoreWarn("Actor `{}`: no script component present", tag);
-            return 0;
-        }
-        auto& sc = actor.GetComponent<ScriptComponent>();
-        auto& scriptType = m_AppAssembly->GetLocalType(sc.ClassName.Raw());
+        auto& scriptType = m_AppAssembly->GetLocalType(className.Raw());
         auto& actorType = m_CoreAssembly->GetLocalType("Vortex.Actor");
         if (!scriptType || !scriptType.IsSubclassOf(actorType))
         {
             VtCoreError("Class {} does not derive from Vortex.Actor",
-                        sc.ClassName);
+                        className);
             return 0;
         }
 
-        // auto instance = CreateRef<ScriptInstance>(scriptType, entity);
-        // s_EntityInstances[entityID] = instance;
+        auto instance = CreateRef<ScriptInstance>(scriptType, u64(entity));
 
-        // TODO: implement
-        return 0;
+        auto handle = ++m_NextHandle;
+        m_Instances[handle] = instance;
+
+        return handle;
     }
 
     void CoralScriptBackend::Destroy(ScriptHandle handle)
     {
-        // TODO: implement
+        auto it = m_Instances.Find(handle);
+        if (it == m_Instances.end())
+            return;
+
+        it->Value->ManagedObject().Destroy();
+        m_Instances.Erase(it);
     }
 
     void CoralScriptBackend::Dispatch(ScriptHandle handle, ScriptEvent event, const ScriptEventArgs& args)
     {
-        // TODO: implement
+        auto it = m_Instances.Find(handle);
+        if (it == m_Instances.end())
+            return;
+
+        switch (event)
+        {
+            case ScriptEvent::eCreate:
+                it->Value->InvokeOnCreate();
+                break;
+            case ScriptEvent::eUpdate:
+                it->Value->InvokeOnUpdate(args.DeltaTime);
+                break;
+            case ScriptEvent::eDestroy:
+                it->Value->InvokeOnDestroy();
+                break;
+
+            default:
+                break;
+        }
     }
 
-    bool CoralScriptBackend::Field(ScriptHandle, const FieldInfo&, ScriptValue& out) const
+    bool CoralScriptBackend::Field(ScriptHandle handle, const FieldInfo& field, ScriptValue& out) const
     {
-        return false;
-        // TODO: implement
+        auto it = m_Instances.Find(handle);
+        if (it == m_Instances.end() || !it->Value || !it->Value->ManagedObject().IsValid())
+            return false;
+        ManagedFieldStorage storage(it->Value->ManagedObject());
+        return Reflection::ReadValue(storage, field, out);
     }
 
-    bool CoralScriptBackend::SetField(ScriptHandle, const FieldInfo&, const ScriptValue& value)
+    bool CoralScriptBackend::SetField(ScriptHandle handle, const FieldInfo& field, const ScriptValue& value)
     {
-        return false;
-        // TODO: implement
+        auto it = m_Instances.Find(handle);
+        if (it == m_Instances.end() || !it->Value || !it->Value->ManagedObject().IsValid())
+            return false;
+
+        ManagedFieldStorage storage(it->Value->ManagedObject());
+        return Reflection::WriteValue(storage, field, value);
+    }
+
+    void CoralScriptBackend::BuildClasses()
+    {
+        if (!m_IsRuntimeInitialized || !m_IsLoaded) return;
+        m_Classes.Clear();
+        m_ClassesBuilt = true;
     }
 } // namespace Vortex

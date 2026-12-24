@@ -14,6 +14,7 @@ import Prism.String.String;
 import Prism.String.StringView;
 import Vortex.Reflection.Reflection;
 import Vortex.Reflection.ScriptClass;
+import Vortex.Script.ScriptBackendRegistry;
 import Vortex.Script.API.Host;
 
 namespace Vortex
@@ -37,17 +38,10 @@ namespace Vortex
                                    reinterpret_cast<void*>(func));
         }
 
-        void VT_SCRIPT_API OnCreateEntity(u64 entityID, StringView className);
-        /// Creates the actor's instance with the component's edited fields
-        /// applied before OnCreate.
-        void VT_SCRIPT_API OnCreateEntity(u64 entityID, const ScriptComponent& script);
-        void VT_SCRIPT_API OnUpdateEntity(u64 entityID, Timestep ts);
-        void VT_SCRIPT_API OnUpdateRuntime(float deltaTime);
-        void VT_SCRIPT_API OnDestroyEntity(u64 entityID);
-        void VT_SCRIPT_API ClearScriptInstances();
+        void VT_SCRIPT_API RegisterInstance(u64 entity, ScriptBackend* backend, ScriptHandle handle);
+        void VT_SCRIPT_API ClearInstances();
 
         // Reflection, for the editor ---------------------------------------
-
         /// Whether the runtime and the app assembly are loaded.
         bool VT_SCRIPT_API       IsLoaded();
         /// Path of the app assembly (the game's scripts).

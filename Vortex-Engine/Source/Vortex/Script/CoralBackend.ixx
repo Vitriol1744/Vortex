@@ -15,10 +15,14 @@ module;
 #include <Vortex/Scene/Actor.hpp>
 #include <Vortex/Scene/Scene.hpp>
 #include <Vortex/Script/Export.hpp>
+#include <Vortex/Script/ScriptInstance.hpp>
 
 export module Vortex.Script.CoralBackend;
 
+import Prism.Containers.Span;
+import Prism.Containers.UnorderedMap;
 import Prism.String.StringView;
+import Vortex.Reflection.FieldStorage;
 import Vortex.Reflection.Reflection;
 import Vortex.Reflection.ScriptClass;
 import Vortex.Script.ScriptBackend;
@@ -27,6 +31,77 @@ export extern "C++"
 {
     namespace Vortex
     {
+        /// Copies a string the managed side handed over, and frees it.
+        String                  TakeString(Coral::String managed)
+        {
+            std::string text = managed;
+            Coral::String::Free(managed);
+            return String(text.c_str());
+        }
+        class ManagedFieldStorage final : public FieldStorage 
+        {
+            public: 
+                explicit ManagedFieldStorage(const Coral::ManagedObject& object)
+                    : m_Object(object) {}
+
+                // Coral writes the managed field's own size, so it goes
+                // through a buffer as big as the largest field we marshal 
+                // (Vector4): a size mismatch can't overrun the caller's
+                bool ReadBytes(const FieldInfo& field, Span<u8> out) const override
+                {
+                    if (out.Size() > 16) return false;
+                    alignas(8) u8 scratch[16]{};
+                    m_Object.GetFieldValueRaw(Name(field), scratch);
+                    Memory::Copy(out.Raw(), scratch, out.Size());
+                    return true;
+                }
+                bool WriteBytes(const FieldInfo& field, Span<const u8> in) override
+                {
+                    if (in.Size() > 16) return false;
+                    alignas(8) u8 scratch[16]{};
+                    Memory::Copy(scratch, in.Raw(), in.Size());
+                    m_Object.SetFieldValueRaw(Name(field), scratch);
+                    return true;
+                }
+                bool ReadString(const FieldInfo& field, String& out) const override 
+                {
+                    Coral::String managed{};
+                    m_Object.GetFieldValueRaw(Name(field), &managed);
+                    out = TakeString(managed);
+                    return true;
+                }
+                bool WriteString(const FieldInfo& field, StringView text) override 
+                {
+                    Coral::String managed = Coral::String::New(std::string_view(text.Raw(), text.Size()));
+                    m_Object.SetFieldValueRaw(Name(field), &managed);
+                    Coral::String::Free(managed);
+                    return true;
+                }
+
+                usize BoolSize() const override { return 4; }
+
+            private:
+                static std::string_view Name(const FieldInfo& field)
+                {
+                    return {field.Name.Raw(), field.Name.Size()};
+                }
+
+                const Coral::ManagedObject& m_Object;
+        };
+
+        bool ReadField(const Coral::ManagedObject& object, const FieldInfo& field, ScriptValue& out)
+        {
+            if (!object.IsValid()) return false;
+            ManagedFieldStorage storage(object);
+            return Reflection::ReadValue(storage, field, out);
+        }
+        bool WriteField(const Coral::ManagedObject& object, const FieldInfo& field, const ScriptValue& value)
+        {
+            if (!object.IsValid()) return false;
+            ManagedFieldStorage storage(object);
+            return Reflection::WriteValue(storage, field, value);
+        }
+
         /// The C# backend: runs scripts written in C# on .NET, through
         /// Coral.
         ///
@@ -145,6 +220,12 @@ export extern "C++"
                 Coral::ManagedAssembly* m_AppAssembly;
 
                 Vector<ScriptClassInfo> m_Classes;
+                bool m_ClassesBuilt = false;
+
+                Atomic<u64> m_NextHandle = 0;
+                UnorderedMap<u64, ::Ref<ScriptInstance>> m_Instances;
+                
+                void BuildClasses();
         };
     };
 };

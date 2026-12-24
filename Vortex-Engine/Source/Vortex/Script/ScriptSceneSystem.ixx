@@ -35,7 +35,6 @@ export namespace Vortex
                 auto& sc = scene.Registry().get<ScriptComponent>(entity);
                 if (sc.ClassName.Empty()) continue;
 
-                ScriptEngine::OnCreateEntity(u64(entity), sc);
                 ScriptBackend* backend
                     = ScriptBackendRegistry::Find(sc.Backend);
                 if (!backend || !backend->IsLoaded())
@@ -57,6 +56,7 @@ export namespace Vortex
                 ApplyFields(*backend, handle,
                             sc); 
                 m_Instances.PushBack({backend, handle});
+                ScriptEngine::RegisterInstance(u64(entity), backend, handle);
             }
             Dispatch(ScriptEvent::eCreate, {});
             Dispatch(ScriptEvent::eStart, {});
@@ -72,7 +72,7 @@ export namespace Vortex
             Dispatch(ScriptEvent::eDestroy, {});
             for (auto& instance : m_Instances)
                 instance.Backend->Destroy(instance.Handle);
-            ScriptEngine::ClearScriptInstances();
+            ScriptEngine::ClearInstances();
             m_Instances.Clear();
         }
 
@@ -119,15 +119,6 @@ export namespace Vortex
 
         void Dispatch(ScriptEvent event, const ScriptEventArgs& args)
         {
-            switch (event)
-            {
-                case ScriptEvent::eUpdate:
-                    return ScriptEngine::OnUpdateRuntime(args.DeltaTime);
-
-                default:
-                    VtCoreWarn("ScriptSceneSystem: ScriptEvent::{} not implemented", StringUtils::ToString(event));
-            }
-
             for (auto& instance : m_Instances)
                 instance.Backend->Dispatch(instance.Handle, event, args);
         }

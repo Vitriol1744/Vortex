@@ -54,9 +54,14 @@ namespace Vortex
     namespace stdfs   = ::std::filesystem;
     namespace ScriptEngine
     {
+        struct LiveInstance
+        {
+            ScriptBackend* Backend = nullptr;
+            ScriptHandle Handle = 0;
+        };
+
         namespace
         {
-            bool                      s_Loaded      = false;
             bool                      s_Initialized = false;
 
             /// The game's scripts; a project sets its own (SetAppAssemblyPath).
@@ -65,21 +70,10 @@ namespace Vortex
             Coral::ManagedAssembly* s_CoreAssembly    = nullptr;
             Coral::ManagedAssembly* s_AppAssembly     = nullptr;
 
-            UnorderedMap<u64, ::Ref<ScriptInstance>> s_EntityInstances;
-
-
             // Reflection (built lazily after each load).
             u64                     s_Generation   = 0;
-            bool                    s_ClassesBuilt = false;
-            Vector<ScriptClassInfo> s_Classes;
 
-            /// Copies a string the managed side handed over, and frees it.
-            String                  TakeString(Coral::String managed)
-            {
-                std::string text = managed;
-                Coral::String::Free(managed);
-                return String(text.c_str());
-            }
+            UnorderedMap<u64, LiveInstance> s_LiveInstances;
 
             /// The reflection kind of a managed field type; eNone for types
             /// the C# backend can't marshal (shown read-only).
@@ -154,146 +148,11 @@ namespace Vortex
                 return id;
             }
 
-            /// A blittable field's bytes as T. The buffer is the largest
-            /// field we marshal (Vector4), so a mismatched size can't overrun.
-            template <typename T>
-            T ReadRaw(const Coral::ManagedObject& object, std::string_view name)
-            {
-                static_assert(sizeof(T) <= 16);
-                alignas(8) u8 buffer[16]{};
-                object.GetFieldValueRaw(name, buffer);
-                T value{};
-                Memory::Copy(&value, buffer, sizeof(T));
-                return value;
-            }
-            template <typename T>
-            void WriteRaw(const Coral::ManagedObject& object,
-                          std::string_view name, const T& value)
-            {
-                static_assert(sizeof(T) <= 16);
-                alignas(8) u8 buffer[16]{};
-                Memory::Copy(buffer, &value, sizeof(T));
-                object.SetFieldValueRaw(name, buffer);
-            }
-
-            bool ReadField(const Coral::ManagedObject& object,
-                           const FieldInfo& field, ScriptValue& out)
-            {
-                if (!object.IsValid()) return false;
-                std::string_view name(field.Name.Raw(), field.Name.Size());
-                switch (field.Kind)
-                {
-                    // Bools marshal as 32-bit.
-                    case ValueKind::eBool:
-                        out = ReadRaw<i32>(object, name) != 0;
-                        return true;
-                    case ValueKind::eInt32:
-                        out = ReadRaw<i32>(object, name);
-                        return true;
-                    case ValueKind::eUInt32:
-                        out = ReadRaw<u32>(object, name);
-                        return true;
-                    case ValueKind::eInt64:
-                        out = ReadRaw<i64>(object, name);
-                        return true;
-                    case ValueKind::eFloat:
-                        out = ReadRaw<f32>(object, name);
-                        return true;
-                    case ValueKind::eDouble:
-                        out = ReadRaw<f64>(object, name);
-                        return true;
-                    case ValueKind::eVec2:
-                        out = ReadRaw<Math::Vec2>(object, name);
-                        return true;
-                    case ValueKind::eVec3:
-                        out = ReadRaw<Math::Vec3>(object, name);
-                        return true;
-                    case ValueKind::eVec4:
-                        out = ReadRaw<Math::Vec4>(object, name);
-                        return true;
-                    case ValueKind::eString:
-                    {
-                        Coral::String managed{};
-                        object.GetFieldValueRaw(name, &managed);
-                        out = TakeString(managed);
-                        return true;
-                    }
-                    case ValueKind::eEnum:
-                    {
-                        const EnumInfo* info = Reflection::FindEnum(field.Struct);
-                        if (!info) return false;
-                        alignas(8) u8 buffer[16]{};
-                        object.GetFieldValueRaw(name, buffer);
-                        out = EnumValue{info->ID, Reflection::LoadEnumBits(buffer, info->Size, info->Signed)};
-                        return true;
-                    }
-                    default: return false;
-                }
-            }
-            bool WriteField(const Coral::ManagedObject& object,
-                            const FieldInfo& field, const ScriptValue& value)
-            {
-                if (!object.IsValid() || KindOf(value) != field.Kind)
-                    return false;
-                std::string_view name(field.Name.Raw(), field.Name.Size());
-                switch (field.Kind)
-                {
-                    case ValueKind::eBool:
-                        WriteRaw<i32>(object, name,
-                                      std::get<bool>(value) ? 1 : 0);
-                        return true;
-                    case ValueKind::eInt32:
-                        WriteRaw(object, name, std::get<i32>(value));
-                        return true;
-                    case ValueKind::eUInt32:
-                        WriteRaw(object, name, std::get<u32>(value));
-                        return true;
-                    case ValueKind::eInt64:
-                        WriteRaw(object, name, std::get<i64>(value));
-                        return true;
-                    case ValueKind::eFloat:
-                        WriteRaw(object, name, std::get<f32>(value));
-                        return true;
-                    case ValueKind::eDouble:
-                        WriteRaw(object, name, std::get<f64>(value));
-                        return true;
-                    case ValueKind::eVec2:
-                        WriteRaw(object, name, std::get<Math::Vec2>(value));
-                        return true;
-                    case ValueKind::eVec3:
-                        WriteRaw(object, name, std::get<Math::Vec3>(value));
-                        return true;
-                    case ValueKind::eVec4:
-                        WriteRaw(object, name, std::get<Math::Vec4>(value));
-                        return true;
-                    case ValueKind::eString:
-                    {
-                        const String& text    = std::get<String>(value);
-                        Coral::String managed = Coral::String::New(
-                            std::string_view(text.Raw(), text.Size()));
-                        object.SetFieldValueRaw(name, &managed);
-                        Coral::String::Free(managed);
-                        return true;
-                    }
-                    case ValueKind::eEnum:
-                    {
-                        const auto& v = std::get<EnumValue>(value);
-                        const EnumInfo* info = Reflection::FindEnum(field.Struct);
-                        if (!info || v.Type != info->ID) return false;
-
-                        alignas(8) u8 buffer[16]{};
-                        Reflection::StoreEnumBits(buffer, info->Size, v.Value);
-                        object.SetFieldValueRaw(name, buffer);
-                        return true;
-                    }
-                    default: return false;
-                }
-            }
-
             void BuildClasses()
             {
-                s_Classes.Clear();
-                s_ClassesBuilt = true;
+                auto backend = reinterpret_cast<CoralScriptBackend*>(ScriptBackendRegistry::Find("csharp"));
+                backend->m_Classes.Clear();
+                backend->m_ClassesBuilt = true;
                 if (!s_Initialized || !s_AppAssembly || !s_CoreAssembly) return;
 
                 auto& actorType = s_CoreAssembly->GetLocalType("Vortex.Actor");
@@ -348,10 +207,10 @@ namespace Vortex
                         info.Fields.PushBack(Move(entry));
                     }
                     if (probe.IsValid()) probe.Destroy();
-                    s_Classes.PushBack(Move(info));
+                    backend->m_Classes.PushBack(Move(info));
                 }
                 Prism::Sort(
-                    s_Classes.begin(), s_Classes.end(),
+                    backend->m_Classes.begin(), backend->m_Classes.end(),
                     [](const ScriptClassInfo& a, const ScriptClassInfo& b)
                     { return a.FullName.Compare(b.FullName) < 0; });
             }
@@ -364,6 +223,19 @@ namespace Vortex
         void VT_SCRIPT_API Initialize()
         {
             VtCoreAssertMsg(!s_Initialized, "ScriptEngine already initialized");
+
+            Reflection::ResetRegistrationErrors();
+            ScriptAPI::RegisterComponents();
+            ScriptAPI::RegisterInput();
+            ScriptAPI::RegisterLog();
+            ScriptAPI::RegisterPhysics();
+            ScriptAPI::RegisterRenderer2D();
+            ScriptAPI::RegisterScene();
+            ScriptAPI::RegisterViewport();
+            ScriptAPI::RegisterWindow();
+            if (usize errors = Reflection::RegistrationErrors(); errors > 0)
+                VtCoreError("Script API: {} binding errors, see above", errors);
+
 
             VtCoreTrace("ScriptEngine: Initializing...");
             auto backend = ScriptBackendRegistry::Register(
@@ -385,24 +257,13 @@ namespace Vortex
         }
         bool Load()
         {
-            if (s_Loaded) return false;
+            //TODO(v1tr10l7): reload all backends
             auto coralBackend = reinterpret_cast<CoralScriptBackend*>(
                 ScriptBackendRegistry::Find("csharp"));
-            coralBackend->Load();
+            auto loaded = coralBackend->Load();
+            if (!loaded) return false;
             s_CoreAssembly = coralBackend->m_CoreAssembly;
             s_AppAssembly = coralBackend->m_AppAssembly;
-
-            Reflection::ResetRegistrationErrors();
-            ScriptAPI::RegisterComponents();
-            ScriptAPI::RegisterInput();
-            ScriptAPI::RegisterLog();
-            ScriptAPI::RegisterPhysics();
-            ScriptAPI::RegisterRenderer2D();
-            ScriptAPI::RegisterScene();
-            ScriptAPI::RegisterViewport();
-            ScriptAPI::RegisterWindow();
-            if (usize errors = Reflection::RegistrationErrors(); errors > 0)
-                VtCoreError("Script API: {} binding errors, see above", errors);
 
             for (const auto& fn : Reflection::Functions())
             {
@@ -414,33 +275,27 @@ namespace Vortex
             }
 
             s_CoreAssembly->UploadInternalCalls();
-            s_Loaded       = true;
-            s_ClassesBuilt = false;
-            ++s_Generation;
+            coralBackend->m_ClassesBuilt = false;
 
-            return s_Loaded;
+            return loaded;
         }
         void Unload()
         {
-            if (!s_Loaded) return;
-
             auto coralBackend = reinterpret_cast<CoralScriptBackend*>(
                 ScriptBackendRegistry::Find("csharp"));
             coralBackend->Unload();
 
             s_CoreAssembly              = nullptr;
             s_AppAssembly               = nullptr;
-            s_Classes.Clear();
-            s_ClassesBuilt = false;
-            ++s_Generation;
-            s_Loaded = false;
+            coralBackend->m_Classes.Clear();
+            coralBackend->m_ClassesBuilt = false;
+            s_LiveInstances.Clear();
         }
 
         bool VT_SCRIPT_API ReloadAssembly()
         {
             VtCoreInfo("Reloading script assembly: {}", s_AppAssemblyPath);
 
-            ClearScriptInstances();
             Unload();
             Load();
 
@@ -450,109 +305,21 @@ namespace Vortex
             return true;
         }
 
+        void VT_SCRIPT_API RegisterInstance(u64 entity, ScriptBackend* backend, ScriptHandle handle)
+        {
+            s_LiveInstances[entity] = {backend, handle};
+        }
+        void VT_SCRIPT_API ClearInstances()
+        {
+            s_LiveInstances.Clear();
+        }
+
         void VT_SCRIPT_API AddInternalCall(StringView internalClass,
                                            StringView internalCall, void* func)
         {
             auto& coreAssembly = *s_CoreAssembly;
             coreAssembly.AddInternalCall(internalClass.Raw(),
                                          internalCall.Raw(), func);
-        }
-
-        void VT_SCRIPT_API OnCreateEntity(u64 entityID, StringView className)
-        {
-            if (!s_Initialized || !s_AppAssembly || !s_CoreAssembly) return;
-            auto& appAssembly  = *s_AppAssembly;
-            auto& coreAssembly = *s_CoreAssembly;
-
-            auto& scriptType   = appAssembly.GetLocalType(className.Raw());
-            auto& actorType    = coreAssembly.GetLocalType("Vortex.Actor");
-
-            // 2. Perform subclass verification
-            if (!scriptType.IsSubclassOf(actorType))
-            {
-                VtCoreError("Class {} does not derive from Vortex.Actor",
-                            className);
-                return;
-            }
-
-            auto instance = CreateRef<ScriptInstance>(scriptType, entityID);
-            s_EntityInstances[entityID] = instance;
-
-            instance->InvokeOnCreate();
-        }
-        void VT_SCRIPT_API OnCreateEntity(u64                    entityID,
-                                          const ScriptComponent& script)
-        {
-            if (!s_Initialized || !s_AppAssembly || !s_CoreAssembly) return;
-            auto& scriptType
-                = s_AppAssembly->GetLocalType(script.ClassName.Raw());
-            auto& actorType = s_CoreAssembly->GetLocalType("Vortex.Actor");
-            if (!scriptType || !scriptType.IsSubclassOf(actorType))
-            {
-                VtCoreError("Class {} does not derive from Vortex.Actor",
-                            script.ClassName);
-                return;
-            }
-
-            auto instance = CreateRef<ScriptInstance>(scriptType, entityID);
-            s_EntityInstances[entityID] = instance;
-            // Edited fields, if the class still has them with the same type.
-            if (const auto* info = FindClass(script.ClassName))
-            {
-                for (const auto& saved : script.Fields)
-                {
-                    // WriteField skips a value whose kind is no longer the
-                    // field's.
-                    if (const FieldInfo* field = info->FindField(saved.Name))
-                        WriteField(instance->ManagedObject(), *field,
-                                   ToScriptValue(saved));
-                }
-            }
-            instance->InvokeOnCreate();
-        }
-
-        void VT_SCRIPT_API OnUpdateEntity(u64 entityID, Timestep ts)
-        {
-            auto it = s_EntityInstances.Find(entityID);
-            if (it != s_EntityInstances.end())
-            {
-                if (it->Value) it->Value->InvokeOnUpdate(ts);
-            }
-        }
-
-        void VT_SCRIPT_API OnUpdateRuntime(float deltaTime)
-        {
-            for (auto& [entityID, instance] : s_EntityInstances)
-            {
-                if (instance) instance->InvokeOnUpdate(deltaTime);
-            }
-        }
-
-        void VT_SCRIPT_API OnDestroyEntity(u64 entityID)
-        {
-            auto it = s_EntityInstances.Find(entityID);
-            if (it != s_EntityInstances.end())
-            {
-                if (it->Value)
-                {
-                    it->Value->InvokeOnDestroy();
-                    it->Value->ManagedObject().Destroy();
-                }
-                s_EntityInstances.Erase(it);
-            }
-        }
-
-        void VT_SCRIPT_API ClearScriptInstances()
-        {
-            for (auto& [id, instance] : s_EntityInstances)
-            {
-                if (instance)
-                {
-                    instance->InvokeOnDestroy();
-                    instance->ManagedObject().Destroy();
-                }
-            }
-            s_EntityInstances.Clear();
         }
 
         void VT_SCRIPT_API SetMainViewport(const ScriptViewportInfo& viewport)
@@ -572,12 +339,17 @@ namespace Vortex
         { return s_AppAssemblyPath.View(); }
         void VT_SCRIPT_API SetAppAssemblyPath(StringView path)
         { s_AppAssemblyPath = String(path); }
-        u64 VT_SCRIPT_API Generation() { return s_Generation; }
+        u64 VT_SCRIPT_API Generation() 
+        { 
+            auto backend = reinterpret_cast<CoralScriptBackend*>(ScriptBackendRegistry::Find("csharp"));
+            return backend->Generation(); 
+        }
 
         const Vector<ScriptClassInfo>& VT_SCRIPT_API Classes()
         {
-            if (!s_ClassesBuilt) BuildClasses();
-            return s_Classes;
+            auto backend = reinterpret_cast<CoralScriptBackend*>(ScriptBackendRegistry::Find("csharp"));
+            if (!backend->m_ClassesBuilt) BuildClasses();
+            return backend->Classes();
         }
         const ScriptClassInfo* VT_SCRIPT_API FindClass(StringView fullName)
         {
@@ -588,24 +360,25 @@ namespace Vortex
 
         bool VT_SCRIPT_API HasInstance(u64 entityID)
         {
-            auto it = s_EntityInstances.Find(entityID);
-            return it != s_EntityInstances.end() && it->Value;
+            return s_LiveInstances.Find(entityID) != s_LiveInstances.end();
         }
         bool VT_SCRIPT_API GetInstanceField(u64              entityID,
                                             const FieldInfo& field,
                                             ScriptValue&     out)
         {
-            auto it = s_EntityInstances.Find(entityID);
-            if (it == s_EntityInstances.end() || !it->Value) return false;
-            return ReadField(it->Value->ManagedObject(), field, out);
+            auto it = s_LiveInstances.Find(entityID);
+            if (it == s_LiveInstances.end()) return false;
+
+            return it->Value.Backend->Field(it->Value.Handle, field, out);
         }
         bool VT_SCRIPT_API SetInstanceField(u64                entityID,
                                             const FieldInfo&   field,
                                             const ScriptValue& value)
         {
-            auto it = s_EntityInstances.Find(entityID);
-            if (it == s_EntityInstances.end() || !it->Value) return false;
-            return WriteField(it->Value->ManagedObject(), field, value);
+            auto it = s_LiveInstances.Find(entityID);
+            if (it == s_LiveInstances.end()) return false;
+
+            return it->Value.Backend->SetField(it->Value.Handle, field, value);
         }
     }; // namespace ScriptEngine
 }; // namespace Vortex
