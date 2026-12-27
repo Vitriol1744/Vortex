@@ -48,6 +48,7 @@ namespace Vortex::ScriptBackendRegistry
         void Destroy(Scope<ScriptBackend>& backend)
         {
             if (backend->IsLoaded()) backend->Unload();
+            backend->Shutdown();
             VtCoreTrace("ScriptBackendRegistry: removed `{}`", backend->Name());
             backend.Reset();
         }

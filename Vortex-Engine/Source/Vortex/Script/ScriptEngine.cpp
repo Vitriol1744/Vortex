@@ -214,7 +214,6 @@ namespace Vortex
                     [](const ScriptClassInfo& a, const ScriptClassInfo& b)
                     { return a.FullName.Compare(b.FullName) < 0; });
             }
-
         } // namespace
 
         bool VT_SCRIPT_API Load();
@@ -240,6 +239,7 @@ namespace Vortex
             VtCoreTrace("ScriptEngine: Initializing...");
             auto backend = ScriptBackendRegistry::Register(
                 CreateScope<CoralScriptBackend>());
+            if (!backend) return;
             backend->Initialize();
             s_Initialized = true;
 
@@ -251,8 +251,9 @@ namespace Vortex
             if (!s_Initialized) return;
             VtCoreTrace("ScriptEngine: Shutting down...");
 
-            Unload();
-            ScriptBackendRegistry::Find("csharp")->Shutdown();
+            s_CoreAssembly = s_AppAssembly = nullptr;
+            s_LiveInstances.Clear();
+            ScriptBackendRegistry::Clear();
             s_Initialized = false;
         }
         bool Load()

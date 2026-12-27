@@ -217,13 +217,6 @@ namespace Vortex
         VtProfileFunction();
         ScriptAPI::SetMainWindow(nullptr);
         m_AssetManager.Reset();
-#if BUILD_SCRIPT_ENGINE
-        if (m_Subsystems.Scripting)
-        {
-            ScriptBackendRegistry::Clear();
-            ScriptEngine::Shutdown();
-        }
-#endif
 
         // GPU resources first (everything holding RHI objects), then the
         // device, then the windows.
@@ -232,6 +225,12 @@ namespace Vortex
         m_ImGuiLayer.Reset();
         // The active scene holds meshes, materials and textures.
         Scene::SwitchTo(nullptr);
+
+#if BUILD_SCRIPT_ENGINE
+        if (m_Subsystems.Scripting)
+            ScriptEngine::Shutdown();
+#endif
+
         // After every scene (and its physics world) is gone.
         if (m_Subsystems.Physics) PhysicsEngine::Shutdown();
         if (m_Subsystems.SceneRenderer) SceneRenderer::Shutdown();
