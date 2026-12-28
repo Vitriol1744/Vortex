@@ -1,0 +1,16 @@
+#!/bin/sh
+# Rejects a push whose changed lines don't match .clang-format.
+# Skip once with: git push --no-verify
+remote=$1
+zero=0000000000000000000000000000000000000000
+check="$(git rev-parse --show-toplevel)/.githooks/check-format.sh"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue                  # deleting a branch
+    if [ "$remote_sha" = "$zero" ]; then                    # new branch
+        base=$(git merge-base "$local_sha" "$remote/master" 2>/dev/null) || continue
+    else
+        base=$remote_sha
+    fi
+    sh "$check" "$base" "$local_sha" || exit 1
+done
