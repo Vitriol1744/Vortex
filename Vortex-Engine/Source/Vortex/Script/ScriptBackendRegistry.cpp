@@ -6,6 +6,7 @@
  */
 #include <Vortex/Core/Core.hpp>
 #include <Vortex/Scene/Scene.hpp>
+#include <Vortex/Script/Export.hpp>
 
 import Prism.Containers.Span;
 import Prism.Containers.Vector;
@@ -76,6 +77,13 @@ namespace Vortex::ScriptBackendRegistry
             backends.Erase(existing);
         }
 
+        if (!backend->Initialize())
+        {
+            VtCoreError("ScriptBackendRegistry: `{}` failed to initialize",
+                        name);
+            return nullptr;
+        }
+
         VtCoreTrace("ScriptBackendRegistry: registered `{}`", name);
         backends.PushBack(Move(backend));
         ++Revision();
@@ -140,6 +148,22 @@ namespace Vortex::ScriptBackendRegistry
         auto& backends = Backends();
         for (usize i = backends.Size(); i-- > 0;)
             if (backends[i]->IsLoaded()) backends[i]->Unload();
+    }
+    bool VT_SCRIPT_API ReloadAll()
+    {
+        if (!CanRemove("reload backends")) return false;
+        bool allLoaded = true;
+
+        for (auto& backend : Backends())
+            if (!backend->Reload())
+            {
+                VtCoreError(
+                    "ScriptBackendRegistry: backend `{}` failed to reload",
+                    backend->Name());
+                allLoaded = false;
+            }
+
+        return allLoaded;
     }
 
     u64 Generation()

@@ -52,6 +52,9 @@ export extern "C++"
             VT_SCRIPT_API bool LoadAll();
             /// Unloads every loaded backend, last registered first.
             VT_SCRIPT_API void UnloadAll();
+            /// Reloads every backend, false if any failed.
+            /// or if a scene is playing
+            VT_SCRIPT_API bool                             ReloadAll();
 
             /// Changes whenever a backend is added, removed or (re)loaded,
             /// so the editor can cache class lists against it.

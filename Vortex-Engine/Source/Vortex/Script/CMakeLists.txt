@@ -26,7 +26,9 @@ target_sources(${MODULE_NAME} PUBLIC FILE_SET CXX_MODULES FILES
     CoralBackend.ixx
     ScriptBackend.ixx
     ScriptBackendRegistry.ixx
+    ScriptEngine.ixx
     ScriptFieldValue.ixx
+    ScriptInstance.ixx
     ScriptSceneSystem.ixx
 )
 

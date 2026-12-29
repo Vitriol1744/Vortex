@@ -56,7 +56,8 @@ namespace Vortex
             }
         }
 
-        private static Type? Find(string? fullName)
+        /// Finds a type by full name in any loaded assembly.
+        internal static Type? Find(string? fullName)
         {
             if (string.IsNullOrEmpty(fullName)) return null;
             foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())

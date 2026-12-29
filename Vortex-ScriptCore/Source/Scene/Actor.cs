@@ -44,6 +44,7 @@ namespace Vortex
 		private TransformComponent m_TransformComponent;
 
 		protected virtual void OnCreate() { }
+		protected virtual void OnStart() { }
 		protected virtual void OnUpdate(float ts) { }
 		protected virtual void OnDestroy() { }
 

@@ -13,7 +13,6 @@
 #include <Vortex/Renderer/ImGui/ImGuiLayer.hpp>
 #include <Vortex/Scene/Scene.hpp>
 #include <Vortex/Scene/SceneRenderer.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 #include <Vortex/Window/Input/Keyboard.hpp>
 #include <Vortex/Window/Input/Mouse.hpp>
 
@@ -23,8 +22,7 @@ import Vortex.Audio;
 import Vortex.Physics;
 import Vortex.Renderer;
 import Vortex.Scene.SceneSystem;
-import Vortex.Script.CoralBackend;
-import Vortex.Script.ScriptBackendRegistry;
+import Vortex.Script.ScriptEngine;
 import Vortex.Script.ScriptSceneSystem;
 import Vortex.Script.API.Host;
 

@@ -6,9 +6,9 @@
  */
 module;
 
+#include <Vortex/Scene/Actor.hpp>
 #include <Vortex/Scene/Components.hpp>
 #include <Vortex/Scene/Scene.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 
 export module Vortex.Script.ScriptSceneSystem;
 
@@ -26,6 +26,13 @@ export namespace Vortex
     {
       public:
         inline static StringView StaticName = "ScriptSceneSystem";
+
+        struct Instance
+        {
+            ScriptBackend* Backend;
+            ScriptHandle   Handle;
+            Entity         Owner;
+        };
 
         void OnRuntimeStart(Scene& scene) override
         {
@@ -53,10 +60,8 @@ export namespace Vortex
                     continue;
                 }
 
-                ApplyFields(*backend, handle,
-                            sc); 
-                m_Instances.PushBack({backend, handle});
-                ScriptEngine::RegisterInstance(u64(entity), backend, handle);
+                ApplyFields(*backend, handle, sc);
+                m_Instances.PushBack({backend, handle, entity});
             }
             Dispatch(ScriptEvent::eCreate, {});
             Dispatch(ScriptEvent::eStart, {});
@@ -72,7 +77,6 @@ export namespace Vortex
             Dispatch(ScriptEvent::eDestroy, {});
             for (auto& instance : m_Instances)
                 instance.Backend->Destroy(instance.Handle);
-            ScriptEngine::ClearInstances();
             m_Instances.Clear();
         }
 
@@ -109,12 +113,16 @@ export namespace Vortex
             }
         }
 
-      private:
-        struct Instance
+        /// The entity's live script instance while this scene plays, or
+        /// nullptr. Valid until the scene stops.
+        const Instance* FindInstance(Entity entity) const
         {
-            ScriptBackend* Backend;
-            ScriptHandle   Handle;
-        };
+            for (const auto& instance : m_Instances)
+                if (instance.Owner == entity) return &instance;
+            return nullptr;
+        }
+
+      private:
         Vector<Instance> m_Instances; // per scene, not global
 
         void Dispatch(ScriptEvent event, const ScriptEventArgs& args)

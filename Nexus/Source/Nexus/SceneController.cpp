@@ -9,7 +9,6 @@
 
 #include <Vortex/Core/Profiler.hpp>
 #include <Vortex/Scene/Components.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 #include <Vortex/Serialization/JsonArchive.hpp>
 #include <Vortex/Window/Window.hpp>
 

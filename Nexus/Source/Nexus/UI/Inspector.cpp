@@ -11,7 +11,6 @@
 #include <Vortex/Renderer/ShaderLibrary.hpp>
 #include <Vortex/Renderer/TextureAsset.hpp>
 #include <Vortex/Scene/Components.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 #include <Vortex/Window/Window.hpp>
 
 #include <imgui.h>
@@ -32,7 +31,10 @@ import Vortex.Renderer;
 import Vortex.Renderer.Material;
 import Vortex.Reflection.Reflection;
 import Vortex.Reflection.ScriptClass;
+import Vortex.Script.ScriptBackendRegistry;
+import Vortex.Script.ScriptEngine;
 import Vortex.Script.ScriptFieldValue;
+import Vortex.Script.ScriptSceneSystem;
 
 namespace Vortex::Editor::Inspector
 {
@@ -447,51 +449,65 @@ namespace Vortex::Editor::Inspector
             ImGui::InputTextWithHint("##Filter", "Search classes...", filter, sizeof(filter));
             ImGui::Separator();
 
-            const auto& classes = ScriptEngine::Classes();
-            if (classes.Empty())
-                ImGui::TextDisabled("No Vortex.Actor subclasses in %s",
-                                    ScriptEngine::AppAssemblyPath().Raw());
             StringView lastNamespace = "\x01";
-            for (const auto& info : classes)
-            {
-                StringView needle(filter);
-                bool       matches = needle.Empty();
-                for (usize i = 0; !matches && i + needle.Size() <= info.FullName.Size(); ++i)
+            bool       classesFound  = false;
+            for (const auto& backend : ScriptBackendRegistry::All())
+                for (const auto& info : backend->Classes())
                 {
-                    usize j = 0;
-                    while (j < needle.Size()
-                           && (info.FullName[i + j] | 0x20) == (needle[j] | 0x20))
-                        ++j;
-                    matches = j == needle.Size();
+                    classesFound = true;
+                    StringView needle(filter);
+                    bool       matches = needle.Empty();
+                    for (usize i = 0;
+                         !matches && i + needle.Size() <= info.FullName.Size();
+                         ++i)
+                    {
+                        usize j = 0;
+                        while (j < needle.Size()
+                               && (info.FullName[i + j] | 0x20)
+                                      == (needle[j] | 0x20))
+                            ++j;
+                        matches = j == needle.Size();
+                    }
+                    if (!matches) continue;
+                    if (info.Namespace.View() != lastNamespace)
+                    {
+                        lastNamespace = info.Namespace.View();
+                        ImGui::TextColored(kMuted, "%s",
+                                           info.Namespace.Empty()
+                                               ? "(global)"
+                                               : info.Namespace.Raw());
+                    }
+                    bool selected = info.FullName == script.ClassName;
+                    ImGui::PushID(info.FullName.Raw());
+                    ImGui::Indent(8.0f);
+                    if (ImGui::Selectable(info.Name.Raw(), selected))
+                    {
+                        if (script.ClassName != info.FullName)
+                            script.Fields.Clear();
+                        script.ClassName = info.FullName;
+                        script.Backend   = info.Backend;
+                    }
+                    ImGui::SameLine();
+                    ImGui::TextDisabled(
+                        "%zu fields", static_cast<size_t>(info.Fields.Size()));
+                    ImGui::Unindent(8.0f);
+                    if (selected) ImGui::SetItemDefaultFocus();
+                    ImGui::PopID();
                 }
-                if (!matches) continue;
-                if (info.Namespace.View() != lastNamespace)
-                {
-                    lastNamespace = info.Namespace.View();
-                    ImGui::TextColored(kMuted, "%s",
-                                       info.Namespace.Empty() ? "(global)" : info.Namespace.Raw());
-                }
-                bool selected = info.FullName == script.ClassName;
-                ImGui::PushID(info.FullName.Raw());
-                ImGui::Indent(8.0f);
-                if (ImGui::Selectable(info.Name.Raw(), selected))
-                {
-                    if (script.ClassName != info.FullName) script.Fields.Clear();
-                    script.ClassName = info.FullName;
-                }
-                ImGui::SameLine();
-                ImGui::TextDisabled("%zu fields", static_cast<size_t>(info.Fields.Size()));
-                ImGui::Unindent(8.0f);
-                if (selected) ImGui::SetItemDefaultFocus();
-                ImGui::PopID();
-            }
+
+            if (!classesFound)
+                for (const auto& backend : ScriptBackendRegistry::All())
+                    ImGui::TextDisabled("No script classes in %s",
+                                        String(backend->ModulePath()).Raw());
             ImGui::EndCombo();
         }
 
-        void ScriptFields(Actor& actor, ScriptComponent& script, const ScriptClassInfo& info,
-                          bool live)
+        /// @p instance is the actor's live script instance (Play mode), or
+        /// nullptr to edit the component's saved values.
+        void ScriptFields(ScriptComponent& script, const ScriptClassInfo& info,
+                          const ScriptSceneSystem::Instance* instance)
         {
-            u64 entityID = static_cast<u64>(static_cast<entt::entity>(actor));
+            bool  live       = instance != nullptr;
             usize overridden = 0;
             for (const auto& field : info.Fields)
                 if (script.FindField(field.Name)) ++overridden;
@@ -546,12 +562,15 @@ namespace Vortex::Editor::Inspector
                 if (edited && !EditMatches(field, *edited)) edited = nullptr;
 
                 ScriptValue value = field.Default;
-                if (live) ScriptEngine::GetInstanceField(entityID, field, value);
+                if (live)
+                    instance->Backend->Field(instance->Handle, field, value);
                 else if (edited) value = ToScriptValue(*edited);
 
                 if (FieldWidget("##value", value))
                 {
-                    if (live) ScriptEngine::SetInstanceField(entityID, field, value);
+                    if (live)
+                        instance->Backend->SetField(instance->Handle, field,
+                                                    value);
                     else
                     {
                         if (!edited)
@@ -673,11 +692,18 @@ namespace Vortex::Editor::Inspector
 
     void ScriptComponentPanel(Actor& actor, ScriptComponent& script, EditorContext& context)
     {
-        bool loaded = ScriptEngine::IsLoaded();
-        u64  id     = static_cast<u64>(static_cast<entt::entity>(actor));
-        bool live   = context.Scenes.IsRunning() && ScriptEngine::HasInstance(id);
+        ScriptBackend* backend = ScriptBackendRegistry::Find(script.Backend);
+        bool           loaded  = backend && backend->IsLoaded();
+        u64            id = static_cast<u64>(static_cast<entt::entity>(actor));
+        const ScriptSceneSystem::Instance* instance = nullptr;
+        if (context.Scenes.IsRunning())
+            if (auto* system
+                = context.ActiveScene().FindSystem<ScriptSceneSystem>())
+                instance
+                    = system->FindInstance(static_cast<entt::entity>(actor));
+        bool                   live = instance != nullptr;
         const ScriptClassInfo* info
-            = loaded ? ScriptEngine::FindClass(script.ClassName) : nullptr;
+            = loaded ? backend->FindClass(script.ClassName) : nullptr;
 
         // Status line: what state the script is in, at a glance.
         if (!loaded) Pill("Scripting not loaded", kBad, false);
@@ -721,7 +747,9 @@ namespace Vortex::Editor::Inspector
                 }
             }
             Prop("Assembly");
-            ImGui::TextUnformatted(ScriptEngine::AppAssemblyPath().Raw());
+            if (backend)
+                ImGui::TextUnformatted(String(backend->ModulePath()).Raw());
+            else ImGui::TextDisabled("no backend `%s`", script.Backend.Raw());
             Pill(loaded ? "loaded" : "not loaded", loaded ? kGood : kBad);
             if (live)
             {
@@ -739,7 +767,7 @@ namespace Vortex::Editor::Inspector
             ImGui::TextColored(kBad, "'%s' isn't a Vortex.Actor subclass of the assembly. "
                                      "Rebuild the scripts or pick another class.",
                                script.ClassName.Raw());
-        if (info) ScriptFields(actor, script, *info, live);
+        if (info) ScriptFields(script, *info, instance);
 
         ScriptBuildBar(context);
     }

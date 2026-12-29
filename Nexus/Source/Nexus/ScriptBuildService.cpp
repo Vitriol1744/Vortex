@@ -10,10 +10,11 @@
 #include <string>
 #include <Nexus/ScriptBuildService.hpp>
 #include <Vortex/Core/Log/Log.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 
 import Prism.Containers.Vector;
 import Prism.String.String;
+import Vortex.Script.ScriptBackendRegistry;
+import Vortex.Script.ScriptEngine;
 
 namespace Vortex::Editor
 {
@@ -139,7 +140,8 @@ namespace Vortex::Editor
         m_HaveSnapshot = false;
         m_ChangeAge    = -1.0f;
 
-        ScriptEngine::SetAppAssemblyPath(StringView(assembly.string().c_str()));
+        if (auto* cs = ScriptBackendRegistry::Find("csharp"))
+            cs->SetModulePath(StringView(assembly.string().c_str()));
         // Loads what was built last time now; the build below catches up
         // with edits made since (and reloads again when it's done).
         if (sceneRunning) m_ReloadPending = true;

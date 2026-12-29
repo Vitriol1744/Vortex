@@ -51,6 +51,10 @@ export extern "C++"
                 /// change for the backend's lifetime.
                 virtual StringView Name() const = 0;
 
+                virtual StringView ModulePath() const { return ""; }
+                virtual void       SetModulePath(StringView path)
+                { IgnoreUnused(path); }
+
                 virtual bool Initialize() = 0;
                 virtual void Shutdown() = 0;
 

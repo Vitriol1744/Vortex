@@ -14,10 +14,10 @@
 #include <Vortex/Scene/Components.hpp>
 #include <Vortex/Scene/FirstPerson.hpp>
 #include <Vortex/Scene/SceneRenderer.hpp>
-#include <Vortex/Script/ScriptEngine.hpp>
 
 import Nexus.GameViewportWindow;
 import Vortex.Renderer;
+import Vortex.Script.ScriptEngine;
 
 namespace Vortex::Editor
 {
